@@ -1,5 +1,4 @@
-// Box and whisker plots
-d3.csv("summary.csv", d => ({
+d3.csv("ReleventDatasets/summary.csv", d => ({
     cell_line: d.cell_line,
     fld: d.fld,
     all_cells: +d.all_cells
@@ -38,8 +37,8 @@ d3.csv("summary.csv", d => ({
     console.log(statistics);
 
     // Part 2
-    const width = 1800;
-    const height = 800;
+    const container = d3.select("#box-chart");
+    const { width, height } = container.node().getBoundingClientRect();
 
     const margin = { top: 30, right: 30, bottom: 60, left: 80 };
 

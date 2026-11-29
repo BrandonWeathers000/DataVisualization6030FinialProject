@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html>
+  <meta charset="UTF-8">
+  <head>
+    <style>
+      *{
+        color: white;
+        background-color: black;
+      }
+
+      li::marker{
+        color: white;
+      }
+
+      #direction-chart{
+        height: 1000px;
+        width: 1100px;
+      }
+    </style>
+
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+  </head>
+
+  <body>
+    <h1>Particular Cell Types and Their Populations</h1>
+
+    <p>
+        This visulization represents the number of detected cells per field of view.
+        <ul>
+            <li>The higher end cap represents the highest value.</li>
+            <li>The start of the box represents the 1st quartile.</li>
+            <li>The center line represents the medium.</li>
+            <li>The dot represents the mean.</li>
+            <li>The end of the box represents the 3rd quartile.</li>
+            <li>The lower end cap represents the lowest value.</li>
+        </ul>
+    </p>
+
+    <script src="boxAndWhisker.js"></script>
+    <div style="width: 1700px; height: 400px;" id="box-chart"></div>
+
+    <hr>
+
+    <h1>Polar Direction and Magnidue Tracker</h1>
+    <script src="directionTracker.js"></script>
+    <div id="direction-chart"></div>
+  </body>
+</html>

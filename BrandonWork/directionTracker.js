@@ -1,134 +1,3 @@
-// Box and whisker plots
-d3.csv("summary.csv", d => ({
-    cell_line: d.cell_line,
-    fld: d.fld,
-    all_cells: +d.all_cells
-})).then(data => {
-    // Part 1
-    const grouped = d3.group(data, d => d.cell_line);
-
-    const statistics = Array.from(grouped, ([cell_line, rows]) => {
-        const values = rows.map(d => d.all_cells).sort(d3.ascending);
-
-        const q1 = d3.quantile(values, 0.25);
-        const mean = d3.mean(values);
-        const median = d3.quantile(values, 0.50);
-        const q3 = d3.quantile(values, 0.75);
-
-        const iqr = q3 - q1;
-
-        // Bounds
-        const lowerBound = q1 - 1.5 * iqr;
-        const upperBound = q3 + 1.5 * iqr;
-        const lowerWhisker = d3.min(values.filter(v => v >= lowerBound));
-        const upperWhisker = d3.max(values.filter(v => v <= upperBound));
-
-        return {
-            cell_line,
-            values,
-            q1,
-            mean,
-            median,
-            q3,
-            lowerWhisker,
-            upperWhisker
-        };
-    });
-
-    console.log(statistics);
-
-    // Part 2
-    const container = d3.select("#box-chart");
-    const { width, height } = container.node().getBoundingClientRect();
-
-    const margin = { top: 30, right: 30, bottom: 60, left: 80 };
-
-    const svg = d3.select("#box-chart")
-        .append("svg")
-        .attr("width", width)
-        .attr("height", height);
-
-    const x = d3.scaleBand()
-        .domain(statistics.map(d => d.cell_line))
-        .range([margin.left, width - margin.right])
-        .padding(0.4);
-
-    const y = d3.scaleLinear()
-        .domain([0, d3.max(data, d => d.all_cells) * 1.1])
-        .range([height - margin.bottom, margin.top]);
-
-    // Axes
-    svg.append("g")
-        .attr("transform", `translate(0,${height - margin.bottom})`)
-        .call(d3.axisBottom(x));
-
-    svg.append("g")
-        .attr("transform", `translate(${margin.left},0)`)
-        .call(d3.axisLeft(y));
-
-    // Part 3
-    const boxes = svg.selectAll(".box")
-    .data(statistics)
-    .join("g")
-    .attr("class", "box")
-    .attr("transform", d => `translate(${x(d.cell_line) + x.bandwidth()/2},0)`);
-
-    // Whiskers
-    boxes.append("line")
-        .attr("y1", d => y(d.lowerWhisker))
-        .attr("y2", d => y(d.upperWhisker))
-        .attr("stroke", "white");
-
-    // Upper whisker cap
-    boxes.append("line")
-        .attr("x1", -x.bandwidth() / 8)
-        .attr("x2", x.bandwidth() / 8)
-        .attr("y1", d => y(d.upperWhisker))
-        .attr("y2", d => y(d.upperWhisker))
-        .attr("stroke", "white")
-        .attr("stroke-width", 2);
-
-    // Box
-    boxes.append("rect")
-        .attr("x", -x.bandwidth()/2)
-        .attr("width", x.bandwidth())
-        .attr("y", d => y(d.q3))
-        .attr("height", d => y(d.q1) - y(d.q3))
-        .attr("fill", "white")
-        .attr("stroke", "white");
-
-    // Median
-    boxes.append("line")
-        .attr("x1", -x.bandwidth()/2)
-        .attr("x2", x.bandwidth()/2)
-        .attr("y1", d => y(d.median))
-        .attr("y2", d => y(d.median))
-        .attr("stroke", "black")
-        .attr("stroke-width", 2);
-
-    // Mean
-    boxes.append("circle")
-        .attr("cx", 0)
-        .attr("cy", d => y(d.mean))
-        .attr("r", 5)
-        .attr("fill", "black")
-        .attr("stroke", "black")
-        .attr("stroke-width", 1);
-
-    // Lower whisker cap
-    boxes.append("line")
-        .attr("x1", -x.bandwidth() / 8)
-        .attr("x2", x.bandwidth() / 8)
-        .attr("y1", d => y(d.lowerWhisker))
-        .attr("y2", d => y(d.lowerWhisker))
-        .attr("stroke", "white")
-        .attr("stroke-width", 2);
-
-    svg.selectAll(".tick text")
-        .style("font-size", "18px");
-});
-
-// Direction and distance tracker
 d3.csv("GT_FLD_102.csv", d => ({
     frame_t: +d.frame_t,
     frame_t_plus_1: +d.frame_t_plus_1,
@@ -170,21 +39,40 @@ d3.csv("GT_FLD_102.csv", d => ({
         "W", "WNW", "NW", "NNW"
     ];
 
-    // Distance scale
     const scale = d3.scaleLinear()
-        .domain([0, d3.max(data, d => d.displacement)])
+        .domain([0, 1])
         .range([0, maxRadius]);
 
-    // Draw distance rings
-    [0.25, 0.5, 0.75, 1].forEach(p => {
-        svg.append("circle")
-            .attr("cx", centerX)
-            .attr("cy", centerY)
-            .attr("r", maxRadius * p)
-            .attr("fill", "none")
-            .attr("stroke", "currentColor")
-            .attr("stroke-opacity", 0.25);
-    });
+    function updateRings() {
+        svg.selectAll(".distance-ring").remove();
+        svg.selectAll(".distance-label").remove();
+
+        [0.2, 0.4, 0.6, 0.8, 1].forEach(p => {
+            const radius = maxRadius * p;
+            const distance = scale.invert(radius);
+
+            // Ring
+            svg.append("circle")
+                .attr("class", "distance-ring")
+                .attr("cx", centerX)
+                .attr("cy", centerY)
+                .attr("r", radius)
+                .attr("fill", "none")
+                .attr("stroke", "currentColor")
+                .attr("stroke-opacity", 0.25);
+
+            // Label
+            svg.append("text")
+                .attr("class", "distance-label")
+                .attr("x", centerX + 5)
+                .attr("y", centerY - radius)
+                .attr("fill", "white")
+                .attr("font-size", "11px")
+                .attr("text-anchor", "start")
+                .attr("dy", "-3px")
+                .text(distance.toFixed(2));
+        });
+    }
 
     // Draw compass labels
     compassDirections.forEach((direction, i) => {
@@ -214,7 +102,7 @@ d3.csv("GT_FLD_102.csv", d => ({
         .attr("markerHeight", 6)
         .attr("orient", "auto")
         .append("path")
-        .attr("d", "M 0 0 L 10 5 L 0 10 z")
+        .attr("d", "M 0 2 L 10 5 L 0 8 z")
         .attr("fill", "white");
 
     // Movement arrow
@@ -236,7 +124,7 @@ d3.csv("GT_FLD_102.csv", d => ({
             .attr("x2", x)
             .attr("y2", y)
             .attr("stroke", "white")
-            .attr("stroke-width", 2)
+            .attr("stroke-width", 3)
             .attr("marker-end", "url(#arrow)");
 
         // Center point
@@ -253,9 +141,7 @@ d3.csv("GT_FLD_102.csv", d => ({
         .sort((a, b) => a - b);
 
     // Track selector
-    let selectedTrack = trackIds.includes(1592)
-        ? 1592
-        : trackIds[0];
+    let selectedTrack = trackIds[0];
 
     // Create dropdown
     const trackSelect = controls.append("select")
@@ -292,15 +178,17 @@ d3.csv("GT_FLD_102.csv", d => ({
         const d = frames[currentIndex];
 
         // Update cell information
-        info.html(
-            `Information:<br>` + 
-            `- Frame: ${d.frame_t} → ${d.frame_t_plus_1}<br>` +
-            `- Direction: ${d.direction}<br>` +
-            `- Angle: ${d.angle.toFixed(2)}°<br>` +
-            `- Distance: ${d.displacement.toFixed(2)}<br>` +
-            `- Track ID: ${d.track_id}<br>` +
-            `- Cell ID: ${d.cell_id}<br>`
-        );
+        info.html(`
+            Information:
+            <ul>
+                <li>Frame: ${d.frame_t} → ${d.frame_t_plus_1}</li>
+                <li>Direction: ${d.direction}</li>
+                <li>Angle: ${d.angle.toFixed(2)}</li>
+                <li>Distance: ${d.displacement.toFixed(2)}</li>
+                <li>Track ID: ${d.track_id}</li>
+                <li>Cell ID: ${d.cell_id}</li>
+            </ul>
+        `);
 
         // Update slider
         slider.property("value", currentIndex);
@@ -321,6 +209,15 @@ d3.csv("GT_FLD_102.csv", d => ({
 
         currentIndex = 0;
 
+        // Calculate maximum displacement for selected track
+        const maxDisplacement = d3.max(frames, d => d.displacement) || 1;
+
+        // Update radial scale
+        scale.domain([0, maxDisplacement]);
+
+        // Update distance rings
+        updateRings();
+
         slider
             .attr("max", frames.length - 1)
             .property("value", currentIndex)
@@ -328,7 +225,7 @@ d3.csv("GT_FLD_102.csv", d => ({
 
         render();
     }
-    
+
     // Playback state
     let playbackTimer = null;
     const frameDelay = 100; // milliseconds between frames
