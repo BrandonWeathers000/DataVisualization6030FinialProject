@@ -33,11 +33,17 @@
             <li>The dot represents the mean.</li>
             <li>The end of the box represents the 3rd quartile.</li>
             <li>The lower end cap represents the lowest value.</li>
+            <li>The holow circles represent the outliers.</li>
         </ul>
     </p>
 
     <script src="boxAndWhisker.js"></script>
-    <div style="width: 1700px; height: 400px;" id="box-chart"></div>
+    <div>
+        <label for="track-select">Select Track:</label>
+        <select id="track-select"></select>
+        <div id="track-info"></div>
+        <div style="width: 350px; height: 400px;" id="box-chart"></div>
+    </div>
 
     <hr>
 

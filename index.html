@@ -1,48 +1,63 @@
 <!DOCTYPE html>
-<html>
-  <meta charset="UTF-8">
+<html lang="en">
   <head>
+    <meta charset="UTF-8">
+    <title>Cell Track Visualizations</title>
     <style>
-      *{
+      * {
         color: white;
-        background-color: black;
+        background-color: #1A1A1A;
       }
 
-      li::marker{
+      table, th, td {
+        padding: 10px;
+        border: 1px solid white;
+        border-collapse: collapse;
+      }
+
+      li::marker {
         color: white;
       }
 
-      #direction-chart{
+      #track-bar {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        padding: 8px 0;
+        border: 5px outset white;
+      }
+
+      #direction-chart {
         height: 1000px;
         width: 1100px;
       }
     </style>
 
     <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="main.js" defer></script>
   </head>
 
   <body>
-    <h1>Particular Cell Types and Their Populations</h1>
+    <div id="track-bar">
+      <label for="track-select">Select Track:</label>
+      <select id="track-select"></select>
+    </div>
 
-    <p>
-        This visulization represents the number of detected cells per field of view.
-        <ul>
-            <li>The higher end cap represents the highest value.</li>
-            <li>The start of the box represents the 1st quartile.</li>
-            <li>The center line represents the medium.</li>
-            <li>The dot represents the mean.</li>
-            <li>The end of the box represents the 3rd quartile.</li>
-            <li>The lower end cap represents the lowest value.</li>
-        </ul>
-    </p>
+    <h1>Cell Track Displacement</h1>
 
-    <script src="boxAndWhisker.js"></script>
-    <div style="width: 1700px; height: 400px;" id="box-chart"></div>
+    <!-- <ul> -->
+    <!--   <li>The upper cap is the highest value within 1.5 × IQR of the 3rd quartile.</li> -->
+    <!--   <li>The top of the box is the 3rd quartile.</li> -->
+    <!--   <li>The center line is the median.</li> -->
+    <!--   <li>The dot is the mean.</li> -->
+    <!--   <li>The bottom of the box is the 1st quartile.</li> -->
+    <!--   <li>The lower cap is the lowest value within 1.5 × IQR of the 1st quartile.</li> -->
+    <!--   <li>Hollow circles are outliers beyond the caps.</li> -->
+    <!-- </ul> -->
 
-    <hr>
+    <div id="box-chart" style="width: 400px; height: 400px;"></div>
 
-    <h1>Polar Direction and Magnidue Tracker</h1>
-    <script src="directionTracker.js"></script>
+    <h1>Polar Direction and Magnitude Tracker</h1>
     <div id="direction-chart"></div>
   </body>
 </html>
