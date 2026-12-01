@@ -1,12 +1,13 @@
+alert("hi");
 // Multi-cell-type track explorer.
 // Add one entry per CSV below (name = label shown in the toggle list).
 // You can also add CSVs at runtime with the file picker in the side panel.
 // Note: loading by path needs the page served over http (`python3 -m http.server`).
 
 const CELL_TYPES = [
-  { name: "HEK239T", file: "GT_FLD_5.csv" },
+  // { name: "HEK239T", file: "GT_FLD_5.csv" },
   { name: "MCF10A", file: "GT_FLD_102.csv" },
-  { name: "U87", file: "GT_FLD_3.csv" },
+  // { name: "U87", file: "GT_FLD_3.csv" },
 ];
 
 const parseRow = d => ({
@@ -22,6 +23,21 @@ const FAMILIES = [d3.interpolateBlues, d3.interpolateOranges, d3.interpolateGree
   d3.interpolatePurples, d3.interpolateReds, d3.interpolateGreys];
 const SHAPES = [d3.symbolCircle, d3.symbolSquare, d3.symbolTriangle,
   d3.symbolDiamond, d3.symbolCross, d3.symbolStar];
+
+// Trail lines are only show 3 previous locations
+const TRAIL_LEN = 3;                           // how many previous frames to keep in each trail
+const frameBisect = d3.bisector(d => d.frame); // tracks are already sorted by frame
+
+const MAX_JUMP = 200;
+
+// Keep only the points after the most recent big jump
+function lastSegment(pts) {
+  let start = 0;
+  for (let i = 1; i < pts.length; i++) {
+    if (Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y) > MAX_JUMP) start = i;
+  }
+  return pts.slice(start);
+}
 
 let loaded = [];   // [{name, rows}]
 let timer = null;
@@ -75,6 +91,16 @@ function init() {
   });
   const allTracks = types.flatMap(t => t.tracks);
   const trackByKey = new Map(allTracks.map(t => [t.key, t]));
+    // DEBUG: tracks with the biggest single-step jumps / repeated frames
+    console.table(allTracks.map(t => {
+    let maxStep = 0, dupes = 0;
+    for (let i = 1; i < t.pts.length; i++) {
+        if (t.pts[i].frame === t.pts[i - 1].frame) dupes++;
+        maxStep = Math.max(maxStep, Math.hypot(t.pts[i].x - t.pts[i - 1].x, t.pts[i].y - t.pts[i - 1].y));
+    }
+    return { key: t.key, maxStep: +maxStep.toFixed(1), dupes };
+    }).sort((a, b) => b.maxStep - a.maxStep).slice(0, 10));
+
   const allRows = loaded.flatMap(t => t.rows);
   const [fMin, fMax] = d3.extent(allRows, d => d.frame);
 
@@ -143,13 +169,14 @@ function init() {
   d3.select("#trailToggle").on("change", e => { state.trails = e.target.checked; render(); });
 
   // ---- Slider / play ----
+  const FRAME_MS = 100;
   const slider = d3.select("#slider").attr("min", fMin).attr("max", fMax).property("value", fMin)
     .on("input", e => { state.frame = +e.target.value; render(); });
   const playBtn = d3.select("#play").on("click", () => {
     if (timer) return stop();
     if (state.frame >= fMax) setFrame(fMin);
     playBtn.text("⏸ Pause");
-    timer = d3.interval(() => state.frame >= fMax ? stop() : setFrame(state.frame + 1), 700);
+    timer = d3.interval(() => state.frame >= fMax ? stop() : setFrame(state.frame + 1), FRAME_MS);
   });
   function stop() { if (timer) timer.stop(); timer = null; playBtn.text("▶ Play"); }
   function setFrame(f) { state.frame = f; slider.property("value", f); render(); }
@@ -160,12 +187,21 @@ function init() {
     const f = state.frame;
     d3.select("#frameLabel").text(`Frame ${f} / ${fMax}`);
 
+    // const visible = allTracks.filter(t => state.enabled.has(t.key)).map(t => {
+    //   const pts = t.pts.filter(d => d.frame <= f);
+    //   return { t, pts, current: pts.find(d => d.frame === f) || null };
+    // }).filter(v => v.pts.length);
+    // Trail line only 3 long
     const visible = allTracks.filter(t => state.enabled.has(t.key)).map(t => {
-      const pts = t.pts.filter(d => d.frame <= f);
-      return { t, pts, current: pts.find(d => d.frame === f) || null };
-    }).filter(v => v.pts.length);
+        const lo = frameBisect.left(t.pts, f - TRAIL_LEN);
+        const hi = frameBisect.right(t.pts, f);
+        const pts = lastSegment(t.pts.slice(lo, hi));
+        const last = pts[pts.length - 1];
+        return { t, pts, current: last && last.frame === f ? last : null };
+    }).filter(v => v.current);
 
     const dim = k => state.hover !== null && state.hover !== k;
+
 
     trailLayer.selectAll("g.trail").data(state.trails ? visible : [], v => v.t.key).join(
       enter => {
@@ -175,7 +211,10 @@ function init() {
       }
     ).each(function (v) {
       const gt = d3.select(this);
-      gt.select("path").attr("d", line(v.pts)).attr("stroke", v.t.color).attr("stroke-opacity", dim(v.t.key) ? 0.12 : 0.75);
+      // gt.select("path").attr("d", line(v.pts)).attr("stroke", v.t.color).attr("stroke-opacity", dim(v.t.key) ? 0.12 : 0.75);
+        gt.select("path").attr("d", line(v.pts))
+        .attr("stroke", v.t.color).attr("stroke-opacity", dim(v.t.key) ? 0.12 : 0.75);
+
       gt.selectAll("circle").data(v.pts.filter(p => p.frame < f), p => p.frame).join("circle")
         .attr("cx", p => x(p.x)).attr("cy", p => y(p.y)).attr("r", 2.5)
         .attr("fill", v.t.color).attr("fill-opacity", dim(v.t.key) ? 0.12 : 0.85);

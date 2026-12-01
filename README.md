@@ -17,5 +17,3 @@ This project currently runs with the python web server.
 1. Migration to GitHub Pages.
 2. Integration of all visualizations into one page.
 3. A larger slider that steps through all visualizations.
-4. All data visualizations should use D3 V7.
-    1. Currently, only a single visualization doesn't use D7 MiaWork/cell_tracking.
