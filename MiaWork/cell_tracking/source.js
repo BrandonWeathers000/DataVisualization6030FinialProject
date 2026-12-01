@@ -5,9 +5,9 @@ alert("hi");
 // Note: loading by path needs the page served over http (`python3 -m http.server`).
 
 const CELL_TYPES = [
-  // { name: "HEK239T", file: "GT_FLD_5.csv" },
+  { name: "HEK239T", file: "GT_FLD_5.csv" },
   { name: "MCF10A", file: "GT_FLD_102.csv" },
-  // { name: "U87", file: "GT_FLD_3.csv" },
+  { name: "U87", file: "GT_FLD_3.csv" },
 ];
 
 const parseRow = d => ({

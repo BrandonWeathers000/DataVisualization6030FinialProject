@@ -1,11 +1,13 @@
-// Cell track explorer + box plot + polar direction chart, all from one CSV.
-// One track select (#track-select) and one play button (#play) drive everything.
-// Pick "None" in the select to see every track at full opacity with both side charts empty.
-// Note: loading by path needs the page served over http (`python3 -m http.server`).
+///// INTEGRATING ALL DATASETS ///// 
+// If this page lives one folder above the data, use "ReleventDatasets/"; change it if the CSVs are elsewhere.
+const DATA_DIR = "ReleventDatasets/";
 
-// If this page lives one folder above the data, use "ReleventDatasets/GT_FLD_102.csv"
-
-const DATA_FILE = "ReleventDatasets/GT_FLD_102.csv";
+// One entry per CSV. name = label in the menus, palette = color family, symbol = marker shape.
+const CELL_TYPES = [
+  { name: "MCF10A",  file: "GT_FLD_102.csv", palette: d3.interpolateBlues,   symbol: d3.symbolCircle },
+  { name: "HEK239T", file: "GT_FLD_5.csv",   palette: d3.interpolateOranges, symbol: d3.symbolSquare },
+  { name: "U87",     file: "GT_FLD_3.csv",   palette: d3.interpolateGreens,  symbol: d3.symbolTriangle },
+];
 
 // ---- Settings ----
 const TRAIL_LEN = 3;              // previous frames kept in each trail
@@ -15,6 +17,7 @@ const DIM_UNSELECTED = true;      // fade every other track while one is selecte
 const FG = "var(--fg, white)";    // theme colors for the box plot and polar chart
 const BG = "var(--bg, black)";
 const STEP = "#FFB000";           // color of the "current step" marker on the box plot
+const ALIGN_START_FRAMES = false; // true = shift each CSV so its own first frame becomes frame 0 (see console table / group headers)
 
 // An empty CSV cell must become NaN (not 0) so it can be filtered out.
 const num = v => (v === "" || v == null) ? NaN : +v;
@@ -81,6 +84,7 @@ function stepInto(track, f) {
 
 /// Box plot (stats over the whole life of the selected track) ///
 function createBoxPlot(tracks) {
+  // Keyed by t.key ("type|id") because track ids can repeat across cell types
   const statsById = new Map();
   tracks.forEach(t => {
     const values = t.pts.map(d => d.displacement).filter(Number.isFinite).sort(d3.ascending);
@@ -93,7 +97,7 @@ function createBoxPlot(tracks) {
     const lowerBound = q1 - 1.5 * iqr;
     const upperBound = q3 + 1.5 * iqr;
 
-    statsById.set(t.id, {
+    statsById.set(t.key, {
       q1, median, q3,
       mean: d3.mean(values),
       max: d3.max(values),
@@ -105,7 +109,8 @@ function createBoxPlot(tracks) {
 
   const container = d3.select("#box-chart").html("");
   const rect = container.node().getBoundingClientRect();
-  const width = rect.width || 480, height = rect.height || 320;
+  // const width = rect.width || 480, height = rect.height || 320;
+  const width = rect.width || 400, height = rect.height || 300;
   const margin = { top: 30, right: 30, bottom: 60, left: 80 };
 
   const svg = container.append("svg").attr("width", width).attr("height", height);
@@ -131,7 +136,7 @@ function createBoxPlot(tracks) {
     return "inside the box";
   }
 
-    function renderInfo() {
+  function renderInfo() {
     // info.html(infoTable([
     //     ["Upper whisker", stat ? stat.upperWhisker.toFixed(2) : "NA"],
     //     ["3rd quartile", stat ? stat.q3.toFixed(2) : "NA"],
@@ -145,7 +150,7 @@ function createBoxPlot(tracks) {
     //         : "NA"
     //     ],
     // ]));
-    }
+  }
 
   function drawStep() {
     stepG.selectAll("*").remove();
@@ -229,7 +234,7 @@ function createBoxPlot(tracks) {
     // Selected track changed (t = null clears the chart)
     update(t) {
       track = t;
-      stat = t ? statsById.get(t.id) || null : null;
+      stat = t ? statsById.get(t.key) || null : null;
       distance = NaN;
       if (stat) drawBox(); else clear();
       renderInfo();
@@ -257,10 +262,10 @@ function createDirectionChart() {
     .style("align-items", "center")
     .style("gap", "10px");
 
-    const svg = container.append("svg")
+  const svg = container.append("svg")
     .attr("viewBox", `0 0 ${width} ${height}`)
     .attr("width", "100%");
-    const info = container.append("div")
+  const info = container.append("div")
     .style("margin", "12px 0");
 
   // Compass labels (N at the top, like the map)
@@ -318,51 +323,50 @@ function createDirectionChart() {
   return {
     // Selected track changed (t = null clears the chart)
     update(t) {
-    track = t;
-    svg.selectAll(".movement").remove();
+      track = t;
+      svg.selectAll(".movement").remove();
 
-    // A selected track gets its own displacement scale; None gets 0–1.
-    const maxDisplacement = t
+      // A selected track gets its own displacement scale; None gets 0–1.
+      const maxDisplacement = t
         ? (d3.max(t.pts, d => d.displacement) || 1)
         : 1;
 
-    scale.domain([0, maxDisplacement]);
-    updateRings();
+      scale.domain([0, maxDisplacement]);
+      updateRings();
     },
 
     // Every render: show the step into the current frame (from stepInto)
     show(step) {
-        svg.selectAll(".movement").remove();
-        // Default values when no usable cell data exists
-        let frame = "NA";
-        let direction = "NA";
-        let angle = "NA";
-        let distance = "NA";
-        let cellId = "NA";
+      svg.selectAll(".movement").remove();
+      // Default values when no usable cell data exists
+      let frame = "NA";
+      let direction = "NA";
+      let angle = "NA";
+      let distance = "NA";
+      let cellId = "NA";
 
-        // Only populate values when a valid movement exists
-        if (track && step && step.status === "ok") {
-            frame = `${step.from} → ${step.to}`;
-            direction = step.moved ? compassName(step.angle) : "none";
-            angle = step.moved ? `${step.angle.toFixed(2)}°` : "NA";
-            distance = step.distance.toFixed(2);
-            cellId = step.cellId;
+      // Only populate values when a valid movement exists
+      if (track && step && step.status === "ok") {
+        frame = `${step.from} → ${step.to}`;
+        direction = step.moved ? compassName(step.angle) : "none";
+        angle = step.moved ? `${step.angle.toFixed(2)}°` : "NA";
+        distance = step.distance.toFixed(2);
+        cellId = step.cellId;
 
-            if (step.moved) {
-            drawMovement(step.angle, step.distance);
-            }
+        if (step.moved) {
+          drawMovement(step.angle, step.distance);
         }
+      }
 
-        // Always render the information table
-        // info.html(infoTable([
-        //     ["Frame:", frame],
-        //     ["Direction:", direction],
-        //     ["Angle:", angle],
-        //     ["Distance:", distance],
-        //     ["Cell ID:", cellId],
-        // ]));
+      // Always render the information table
+      // info.html(infoTable([
+      //     ["Frame:", frame],
+      //     ["Direction:", direction],
+      //     ["Angle:", angle],
+      //     ["Distance:", distance],
+      //     ["Cell ID:", cellId],
+      // ]));
     },
-
   };
 }
 
@@ -376,45 +380,81 @@ function showError(msg) {
   box.text(msg);
 }
 
-d3.csv(DATA_FILE, parseRow).then(
-  rows => {
-    try { init(rows); }
-    catch (err) { showError(`Error while drawing: ${err.message} (see the browser console)`); throw err; }
-  },
-  err => showError(`Could not load ${DATA_FILE} (${err.message}). ` +
-    `Serve this folder over http (python3 -m http.server); opening the .html file directly won't work.`)
-);
+// Load every CSV. One failing file doesn't stop the others; it just gets reported.
+Promise.allSettled(CELL_TYPES.map(t =>
+  d3.csv(DATA_DIR + t.file, parseRow).then(rows => ({ ...t, rows }))
+)).then(results => {
+  const loaded = [];
+  const errs = [];
+  results.forEach((r, i) => {
+    const file = CELL_TYPES[i].file;
+    if (r.status === "rejected") errs.push(`${file} (${r.reason.message})`);
+    else if (!r.value.rows.length) errs.push(`${file} (no rows)`);
+    else loaded.push(r.value);
+  });
+  if (errs.length) {
+    showError(`Could not load: ${errs.join(", ")}. ` +
+      `Serve this folder over http (python3 -m http.server); opening the .html file directly won't work.`);
+  }
+  if (!loaded.length) return;
 
-function init(rows) {
-  if (!rows.length) return showError(`${DATA_FILE} loaded but has no rows.`);
+  // Optional: if the CSVs don't share a time axis, start each one at its own frame 0.
+  // frame_t_plus_1 is shifted by the same amount so stepInto still finds each move.
+  if (ALIGN_START_FRAMES) {
+    loaded.forEach(t => {
+      const f0 = d3.min(t.rows, d => d.frame);
+      t.rows.forEach(d => {
+        d.frame -= f0;
+        if (Number.isFinite(d.frameNext)) d.frameNext -= f0;
+      });
+    });
+  }
+
+  try { init(loaded); }
+  catch (err) { showError(`Error while drawing: ${err.message} (see the browser console)`); throw err; }
+});
+
+function init(loaded) {
   if (d3.select("#field").empty()) showError('The page has no <svg id="field"></svg>, so the map can\'t be drawn.');
 
-  // ---- Model: one entry per track, points sorted by frame ----
-  const byTrack = d3.group(rows, d => d.track);
-  const ids = Array.from(byTrack.keys()).sort((a, b) => a - b);
-  const n = ids.length;
-  const used = new Set();
-  const idx = d3.range(n).map(i => { let k = (i * 7) % n; while (used.has(k)) k = (k + 1) % n; used.add(k); return k; });
-  const tracks = ids.map((id, i) => ({
-    id,
-    pts: byTrack.get(id).sort((a, b) => a.frame - b.frame),
-    color: d3.interpolateBlues(0.4 + 0.55 * (n > 1 ? idx[i] / (n - 1) : 1)),
-  }));
-  const trackById = new Map(tracks.map(t => [t.id, t]));
-  const [fMin, fMax] = d3.extent(rows, d => d.frame);
+  // ---- Model: cell types -> tracks, points sorted by frame ----
+  // Keys are "type|id" because the same track id can appear in more than one CSV.
+  const types = loaded.map(t => {
+    const byTrack = d3.group(t.rows, d => d.track);
+    const ids = Array.from(byTrack.keys()).sort((a, b) => a - b);
+    const n = ids.length;
+    const used = new Set();
+    const idx = d3.range(n).map(i => { let k = (i * 7) % n; while (used.has(k)) k = (k + 1) % n; used.add(k); return k; });
+    const tracks = ids.map((id, i) => ({
+      key: `${t.name}|${id}`,
+      id,
+      type: t.name,
+      pts: byTrack.get(id).sort((a, b) => a.frame - b.frame),
+      color: t.palette(0.4 + 0.55 * (n > 1 ? idx[i] / (n - 1) : 1)),
+    }));
+    return { name: t.name, symbol: t.symbol, base: t.palette(0.75), tracks, frames: d3.extent(t.rows, d => d.frame) };
+  });
+  console.table(types.map(t => ({
+    type: t.name, tracks: t.tracks.length, firstFrame: t.frames[0], lastFrame: t.frames[1],
+  })));
+  const tracks = types.flatMap(t => t.tracks);
+  const trackByKey = new Map(tracks.map(t => [t.key, t]));
+  const typeSymbol = new Map(types.map(t => [t.name, t.symbol]));
+  const allRows = loaded.flatMap(t => t.rows);
+  const [fMin, fMax] = d3.extent(allRows, d => d.frame);
 
   const state = {
     frame: fMin,
-    enabled: new Set(ids),
+    enabled: new Set(tracks.map(t => t.key)),
     trails: d3.select("#trailToggle").empty() || d3.select("#trailToggle").property("checked"),
     hover: null,
-    selected: null,   // track id, or null = None
+    selected: null,   // track key ("type|id"), or null = None
   };
   let timer = null;
 
-  // ---- Scales / SVG ----
+  // ---- Scales / SVG (fit to all cell types together) ----
   const W = 1000, pad = { l: 46, r: 16, t: 14, b: 34 };
-  const xExt = d3.extent(rows, d => d.x), yExt = d3.extent(rows, d => d.y);
+  const xExt = d3.extent(allRows, d => d.x), yExt = d3.extent(allRows, d => d.y);
   const m = 30;
   const xDom = [Math.floor(xExt[0] - m), Math.ceil(xExt[1] + m)];
   const yDom = [Math.floor(yExt[0] - m), Math.ceil(yExt[1] + m)];
@@ -442,43 +482,62 @@ function init(rows) {
   const boxPlot = d3.select("#box-chart").empty() ? null : createBoxPlot(tracks);
   const polar = d3.select("#direction-chart").empty() ? null : createDirectionChart();
 
-  // ---- Track select: "None" first, then every track ----
+  // ---- Track select: "None" first, then every track grouped by cell type ----
   const select = d3.select("#track-select");
-  select.selectAll("option").data(tracks).join("option")
-    .attr("value", d => d.id)
+  select.html("");
+  select.append("option").attr("value", "").text("None (show all tracks)");
+  select.selectAll("optgroup").data(types).join("optgroup")
+    .attr("label", t => t.name)
+    .selectAll("option").data(t => t.tracks).join("option")
+    .attr("value", d => d.key)
     .text(d => `${d.id}  (frames ${d.pts[0].frame}–${d.pts[d.pts.length - 1].frame})`);
-  select.insert("option", ":first-child").attr("value", "").text("None (show all tracks)");
-  select.on("change", e => selectTrack(e.target.value === "" ? null : +e.target.value, true));
+  select.on("change", e => selectTrack(e.target.value === "" ? null : e.target.value, true));
 
-  // id = null means None. fromMenu: jump to the track's first frame.
+  // key = null means None. fromMenu: jump to the track's first frame.
   // Clicking a cell on the map only changes the selection.
-  function selectTrack(id, fromMenu) {
-    const t = id === null ? null : trackById.get(id);
-    if (id !== null && !t) return;
-    state.selected = id;
-    select.property("value", id === null ? "" : id);
+  function selectTrack(key, fromMenu) {
+    const t = key === null ? null : trackByKey.get(key);
+    if (key !== null && !t) return;
+    state.selected = key;
+    select.property("value", key === null ? "" : key);
     if (boxPlot) boxPlot.update(t);
     if (polar) polar.update(t);
     if (t && fromMenu) setFrame(t.pts[0].frame); else render();
   }
 
-  // ---- Toggle list ----
-  const items = d3.select("#trackList").append("div").attr("class", "tracks")
-    .selectAll("div.track").data(tracks).join("div").attr("class", "track")
-    .on("mouseenter", (e, d) => setHover(d.id))
+  // ---- Toggle list: one group per cell type, each holding its track entries ----
+  const groups = d3.select("#trackList").selectAll("details.group").data(types).join("details")
+    .attr("class", "group").attr("open", true);
+
+  const head = groups.append("summary");
+  head.append("input").attr("type", "checkbox").attr("class", "typeCb")
+    .on("click", e => e.stopPropagation())
+    .on("change", (e, t) => {
+      t.tracks.forEach(k => e.target.checked ? state.enabled.add(k.key) : state.enabled.delete(k.key));
+      render();
+    });
+  head.append("svg").attr("class", "typesw").attr("width", 14).attr("height", 14)
+    .append("path").attr("transform", "translate(7,7)").attr("fill", t => t.base)
+    .attr("d", t => d3.symbol(t.symbol, 90)());
+  head.append("span").text(t => t.name);
+  head.append("span").attr("class", "count").text(t => `${t.tracks.length} tracks · f${t.frames[0]}–${t.frames[1]}`);
+
+  const items = groups.append("div").attr("class", "tracks")
+    .selectAll("div.track").data(t => t.tracks).join("div").attr("class", "track")
+    .on("mouseenter", (e, d) => setHover(d.key))
     .on("mouseleave", () => setHover(null))
     .on("click", (e, d) => {
-      state.enabled.has(d.id) ? state.enabled.delete(d.id) : state.enabled.add(d.id);
+      state.enabled.has(d.key) ? state.enabled.delete(d.key) : state.enabled.add(d.key);
       render();
     });
   items.append("input").attr("type", "checkbox").attr("class", "trackCb")
     .on("click", e => e.stopPropagation())
-    .on("change", (e, d) => { e.target.checked ? state.enabled.add(d.id) : state.enabled.delete(d.id); render(); });
+    .on("change", (e, d) => { e.target.checked ? state.enabled.add(d.key) : state.enabled.delete(d.key); render(); });
   items.append("span").attr("class", "sw").style("background", d => d.color);
   items.append("span").attr("class", "name").text(d => "Track " + d.id);
   items.append("span").attr("class", "meta").text(d => `f${d.pts[0].frame}–${d.pts[d.pts.length - 1].frame}`);
 
-  d3.select("#allOn").on("click", () => { ids.forEach(id => state.enabled.add(id)); render(); });
+  d3.select("#allOn").on("click", () => { tracks.forEach(t => state.enabled.add(t.key)); render(); });
   d3.select("#allOff").on("click", () => { state.enabled.clear(); render(); });
   d3.select("#trailToggle").on("change", e => { state.trails = e.target.checked; render(); });
 
@@ -493,7 +552,7 @@ function init(rows) {
   });
   function stop() { if (timer) timer.stop(); timer = null; playBtn.text("▶ Play"); }
   function setFrame(f) { state.frame = f; slider.property("value", f); render(); }
-  function setHover(id) { state.hover = id; render(); }
+  function setHover(key) { state.hover = key; render(); }
 
   // ---- Render ----
   function render() {
@@ -501,7 +560,7 @@ function init(rows) {
     d3.select("#frameLabel").text(`Frame ${f} / ${fMax}`);
 
     // Trail = last TRAIL_LEN frames, cut at big jumps; tracks with no cell at this frame are skipped
-    const visible = tracks.filter(t => state.enabled.has(t.id)).map(t => {
+    const visible = tracks.filter(t => state.enabled.has(t.key)).map(t => {
       const lo = frameBisect.left(t.pts, f - TRAIL_LEN);
       const hi = frameBisect.right(t.pts, f);
       const pts = lastSegment(t.pts.slice(lo, hi));
@@ -511,9 +570,9 @@ function init(rows) {
 
     // Hover wins; otherwise fade everything except the selected track (nothing fades when None is selected)
     const focus = state.hover ?? (DIM_UNSELECTED ? state.selected : null);
-    const dim = id => focus !== null && focus !== id;
+    const dim = key => focus !== null && focus !== key;
 
-    trailLayer.selectAll("g.trail").data(state.trails ? visible : [], v => v.t.id).join(
+    trailLayer.selectAll("g.trail").data(state.trails ? visible : [], v => v.t.key).join(
       enter => {
         const s = enter.append("g").attr("class", "trail");
         s.append("path").attr("fill", "none").attr("stroke-width", 2).attr("stroke-linejoin", "round");
@@ -522,13 +581,13 @@ function init(rows) {
     ).each(function (v) {
       const gt = d3.select(this);
       gt.select("path").attr("d", line(v.pts))
-        .attr("stroke", v.t.color).attr("stroke-opacity", dim(v.t.id) ? 0.12 : 0.75);
+        .attr("stroke", v.t.color).attr("stroke-opacity", dim(v.t.key) ? 0.12 : 0.75);
       gt.selectAll("circle").data(v.pts.filter(p => p.frame < f), p => p.frame).join("circle")
         .attr("cx", p => x(p.x)).attr("cy", p => y(p.y)).attr("r", 2.5)
-        .attr("fill", v.t.color).attr("fill-opacity", dim(v.t.id) ? 0.12 : 0.85);
+        .attr("fill", v.t.color).attr("fill-opacity", dim(v.t.key) ? 0.12 : 0.85);
     });
 
-    cellLayer.selectAll("g.cell").data(visible, v => v.t.id).join(
+    cellLayer.selectAll("g.cell").data(visible, v => v.t.key).join(
       enter => {
         const s = enter.append("g").attr("class", "cell");
         s.append("path").attr("class", "mark").attr("stroke-width", 1.5);
@@ -536,32 +595,37 @@ function init(rows) {
         return s;
       }
     ).attr("transform", v => `translate(${x(v.current.x)},${y(v.current.y)})`)
-      .attr("opacity", v => dim(v.t.id) ? 0.25 : 1)
+      .attr("opacity", v => dim(v.t.key) ? 0.25 : 1)
       // click a cell to select its track; click the selected one again to go back to None
-      .on("click", (e, v) => selectTrack(state.selected === v.t.id ? null : v.t.id, false))
+      .on("click", (e, v) => selectTrack(state.selected === v.t.key ? null : v.t.key, false))
       .on("mouseenter", (e, v) => {
-        setHover(v.t.id);
-        tip.style("opacity", 1).html(`track ${v.t.id} · cell ${v.current.cellId}<br>(${v.current.x.toFixed(1)}, ${v.current.y.toFixed(1)})`);
+        setHover(v.t.key);
+        tip.style("opacity", 1).html(`${v.t.type} · track ${v.t.id} · cell ${v.current.cellId}<br>(${v.current.x.toFixed(1)}, ${v.current.y.toFixed(1)})`);
       })
       .on("mousemove", e => tip.style("left", e.clientX + 12 + "px").style("top", e.clientY + 12 + "px"))
       .on("mouseleave", () => { tip.style("opacity", 0); setHover(null); })
       .each(function (v) {
         const s = d3.select(this);
-        s.select(".mark").attr("d", d3.symbol(d3.symbolCircle, 150)())
+        s.select(".mark").attr("d", d3.symbol(typeSymbol.get(v.t.type), 150)())
           .attr("fill", v.t.color).attr("stroke", "var(--fg)");
         s.select(".cell-label").attr("fill", v.t.color).text(v.t.id);
       });
 
     // List state
-    const present = new Set(visible.map(v => v.t.id));
-    items.classed("hl", d => d.id === state.hover)
-      .classed("sel", d => d.id === state.selected)
-      .classed("absent", d => !present.has(d.id))
-      .style("opacity", d => state.enabled.has(d.id) ? 1 : 0.5);
-    items.select(".trackCb").property("checked", d => state.enabled.has(d.id));
+    const present = new Set(visible.map(v => v.t.key));
+    items.classed("hl", d => d.key === state.hover)
+      .classed("sel", d => d.key === state.selected)
+      .classed("absent", d => !present.has(d.key))
+      .style("opacity", d => state.enabled.has(d.key) ? 1 : 0.5);
+    items.select(".trackCb").property("checked", d => state.enabled.has(d.key));
+    head.select(".typeCb").each(function (t) {
+      const on = t.tracks.filter(k => state.enabled.has(k.key)).length;
+      this.checked = on === t.tracks.length;
+      this.indeterminate = on > 0 && on < t.tracks.length;
+    });
 
     // Side charts: the polar chart draws the step into this frame, the box plot marks its distance
-    const sel = state.selected === null ? null : trackById.get(state.selected);
+    const sel = state.selected === null ? null : trackByKey.get(state.selected);
     const step = sel ? stepInto(sel, f) : null;
     if (polar) polar.show(step);
     if (boxPlot) boxPlot.mark(step);

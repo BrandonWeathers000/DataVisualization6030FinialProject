@@ -14,7 +14,13 @@
       #error { color: #ff8a8a; padding: 8px 12px; }
       #error:empty { display: none; }
 
+      #track-select option, #track-select optgroup {
+        background: var(--bg, black);
+        color: var(--fg, white);
+      }
+
       #controlBar {
+        padding: 10px;
         position: sticky;
         top: 0;
         z-index: 10;
