@@ -1,596 +1,556 @@
-/// Box plot ///
-function createBoxPlot(data) {
-    /// Per-track statistics ///
-    const grouped = d3.group(data, d => d.track_id);
-
-    const statistics = Array.from(grouped, ([track_id, rows]) => {
-        const values = rows
-            .map(d => d.displacement)
-            .filter(Number.isFinite)
-            .sort(d3.ascending);
-
-        if (values.length === 0) return null; // skip tracks with no usable data
-
-        const q1 = d3.quantileSorted(values, 0.25);
-        const median = d3.quantileSorted(values, 0.50);
-        const q3 = d3.quantileSorted(values, 0.75);
-        const iqr = q3 - q1;
-        const lowerBound = q1 - 1.5 * iqr;
-        const upperBound = q3 + 1.5 * iqr;
-
-        return {
-            track_id,
-            values,
-            q1,
-            median,
-            q3,
-            mean: d3.mean(values),
-            min: d3.min(values),
-            max: d3.max(values),
-            lowerWhisker: d3.min(values.filter(v => v >= lowerBound)),
-            upperWhisker: d3.max(values.filter(v => v <= upperBound)),
-            outliers: values.filter(v => v < lowerBound || v > upperBound),
-            observations: rows.length,
-            firstFrame: d3.min(rows, d => d.frame_t),
-            lastFrame: d3.max(rows, d => d.frame_t),
-            divisions: rows.filter(d => d.is_division).length
-        };
-    }).filter(d => d !== null);
-
-    const statsByTrack = new Map(statistics.map(s => [s.track_id, s]));
-
-    /// Chart setup (done once) ///
-    const container = d3.select("#box-chart");
-    const { width, height } = container.node().getBoundingClientRect();
-    const margin = { top: 30, right: 30, bottom: 60, left: 80 };
-
-    const svg = container
-        .append("svg")
-        .attr("width", width)
-        .attr("height", height);
-
-    const xAxisG = svg.append("g")
-        .attr("transform", `translate(0,${height - margin.bottom})`);
-
-    const yAxisG = svg.append("g")
-        .attr("transform", `translate(${margin.left},0)`);
-
-    const boxG = svg.append("g");
-    const info = d3.select(container.node().parentNode)
-        .insert("div", "#box-chart")
-        .style("margin", "12px 0");
-
-    /// Draw one track ///
-    function drawBox(stat) {
-        const label = String();
-
-        // y scale fits the selected track's largest value
-        const y = d3.scaleLinear()
-            .domain([0, (stat.max || 1) * 1.1])
-            .range([height - margin.bottom, margin.top])
-            .nice();
-
-        yAxisG.call(d3.axisLeft(y));
-
-        const x = d3.scaleBand()
-            .domain([label])
-            .range([margin.left, width - margin.right])
-            .padding(0.4);
-
-        xAxisG.call(d3.axisBottom(x).tickSize(0).tickPadding(10));
-
-        const boxWidth = Math.min(x.bandwidth(), 120);
-
-        boxG.selectAll("*").remove();
-
-        const g = boxG.append("g")
-            .attr("transform", `translate(${x(label) + x.bandwidth() / 2},0)`);
-
-        // Whisker line
-        g.append("line")
-            .attr("y1", y(stat.lowerWhisker))
-            .attr("y2", y(stat.upperWhisker))
-            .attr("stroke", "white")
-            .attr("stroke-width", 2);
-
-        // Whisker caps
-        [stat.lowerWhisker, stat.upperWhisker].forEach(v => {
-            g.append("line")
-                .attr("x1", -boxWidth / 8)
-                .attr("x2", boxWidth / 8)
-                .attr("y1", y(v))
-                .attr("y2", y(v))
-                .attr("stroke", "white")
-                .attr("stroke-width", 2);
-        });
-
-        // Box
-        g.append("rect")
-            .attr("x", -boxWidth / 2)
-            .attr("width", boxWidth)
-            .attr("y", y(stat.q3))
-            .attr("height", y(stat.q1) - y(stat.q3))
-            .attr("fill", "white")
-            .attr("stroke", "white")
-
-        // Median
-        g.append("line")
-            .attr("x1", -boxWidth / 2)
-            .attr("x2", boxWidth / 2)
-            .attr("y1", y(stat.median))
-            .attr("y2", y(stat.median))
-            .attr("stroke", "black")
-            .attr("stroke-width", 2);
-
-        // Mean
-        g.append("circle")
-            .attr("cy", y(stat.mean))
-            .attr("r", 5)
-            .attr("fill", "black");
-
-        // Outliers
-        g.selectAll(".outlier")
-            .data(stat.outliers)
-            .join("circle")
-            .attr("class", "outlier")
-            .attr("cy", v => y(v))
-            .attr("r", 3)
-            .attr("fill", "none")
-            .attr("stroke", "white")
-            .attr("stroke-width", 2);
-
-        svg.selectAll(".tick text").style("font-size", "18px");
-        updateInfo(stat);
-    }
-
-    function updateInfo(stat) {
-        info.html(`
-            <table>
-                <tr>
-                    <td style="text-align: center;" colspan="2">
-                        <b>Information</b>
-                    </td>
-                </tr>
-
-                <tr>
-                    <td>
-                        Uper whisker
-                    </td>
-
-                    <td>
-                        ${stat.upperWhisker.toFixed(2)}
-                    </td>
-                </tr>
-
-                <tr>
-                    <td>
-                        3rd quartile
-                    </td>
-
-                    <td>
-                        ${stat.q3.toFixed(2)}
-                    </td>
-                </tr>
-
-                <tr>
-                    <td>
-                        Median
-                    </td>
-
-                    <td>
-                        ${stat.median.toFixed(2)}
-                    </td>
-                </tr>
-
-                <tr>
-                    <td>
-                        Mean
-                    </td>
-
-                    <td>
-                        ${stat.mean.toFixed(2)}
-                    </td>
-                </tr>
-
-                <tr>
-                    <td>
-                        1st quartile
-                    </td>
-
-                    <td>
-                        ${stat.q1.toFixed(2)}
-                    </td>
-                </tr>
-
-                <tr>
-                    <td>
-                        Lower whisker
-                    </td>
-
-                    <td>
-                        ${stat.lowerWhisker.toFixed(2)}
-                    </td>
-                </tr>
-
-                <tr>
-                    <td>
-                        Outliers
-                    </td>
-
-                    <td>
-                        ${stat.outliers.length
-                            ? stat.outliers.map(v => v.toFixed(2)).join(", ")
-                            : "None"}
-                    </td>
-                </tr>
-            </table>
-        `);
-    }
-
-    return {
-        update(trackId) {
-            const stat = statsByTrack.get(trackId);
-            if (stat) drawBox(stat);
-        }
-    };
-}
-
-/// Polar direction chart ///
-function createDirectionChart(data) {
-    // Chart dimensions
-    const width = 500;
-    const height = 500;
-    const centerX = width / 2;
-    const centerY = height / 2;
-    const maxRadius = 150;
-
-    // Container
-    const container = d3.select("#direction-chart")
-        .style("display", "flex")
-        .style("flex-direction", "column")
-        .style("align-items", "center")
-        .style("gap", "10px");
-
-    // Controls (play button, slider, info panel)
-    const controls = container.append("div")
-        .style("margin-bottom", "15px");
-
-    // SVG
-    const svg = container.append("svg")
-        .attr("viewBox", `0 0 ${width} ${height}`)
-        .attr("width", "100%");
-
-    // Compass directions
-    const compassDirections = [
-        "N", "NNE", "NE", "ENE",
-        "E", "ESE", "SE", "SSE",
-        "S", "SSW", "SW", "WSW",
-        "W", "WNW", "NW", "NNW"
-    ];
-
-    const scale = d3.scaleLinear()
-        .domain([0, 1])
-        .range([0, maxRadius]);
-
-    function updateRings() {
-        svg.selectAll(".distance-ring").remove();
-        svg.selectAll(".distance-label").remove();
-
-        [0.2, 0.4, 0.6, 0.8, 1].forEach(p => {
-            const radius = maxRadius * p;
-            const distance = scale.invert(radius);
-
-            // Ring
-            svg.append("circle")
-                .attr("class", "distance-ring")
-                .attr("cx", centerX)
-                .attr("cy", centerY)
-                .attr("r", radius)
-                .attr("fill", "none")
-                .attr("stroke", "currentColor")
-                .attr("stroke-opacity", 0.25);
-
-            // Label
-            svg.append("text")
-                .attr("class", "distance-label")
-                .attr("x", centerX + 5)
-                .attr("y", centerY - radius)
-                .attr("fill", "white")
-                .attr("font-size", "11px")
-                .attr("text-anchor", "start")
-                .attr("dy", "-3px")
-                .text(distance.toFixed(2));
-        });
-    }
-
-    // Draw compass labels
-    compassDirections.forEach((direction, i) => {
-        const angle = i * Math.PI / 8;
-
-        const x = centerX + (maxRadius + 25) * Math.sin(angle);
-        const y = centerY - (maxRadius + 25) * Math.cos(angle);
-
-        svg.append("text")
-            .attr("x", x)
-            .attr("y", y)
-            .attr("text-anchor", "middle")
-            .attr("dominant-baseline", "middle")
-            .text(direction)
-            .attr("fill", "white");
-    });
-
-    // Arrow marker
-    const defs = svg.append("defs");
-
-    defs.append("marker")
-        .attr("id", "arrow")
-        .attr("viewBox", "0 0 10 10")
-        .attr("refX", 9)
-        .attr("refY", 5)
-        .attr("markerWidth", 6)
-        .attr("markerHeight", 6)
-        .attr("orient", "auto")
-        .append("path")
-        .attr("d", "M 0 2 L 10 5 L 0 8 z")
-        .attr("fill", "white");
-
-    // Movement arrow
-    function drawMovement(d) {
-        const angle = d.angle * Math.PI / 180;
-        const radius = scale(d.displacement);
-
-        const x = centerX + radius * Math.cos(angle);
-        const y = centerY - radius * Math.sin(angle);
-
-        // Remove previous movement
-        svg.selectAll(".movement").remove();
-
-        // Draw arrow
-        svg.append("line")
-            .attr("class", "movement")
-            .attr("x1", centerX)
-            .attr("y1", centerY)
-            .attr("x2", x)
-            .attr("y2", y)
-            .attr("stroke", "white")
-            .attr("stroke-width", 3)
-            .attr("marker-end", "url(#arrow)");
-
-        // Center point
-        svg.append("circle")
-            .attr("class", "movement")
-            .attr("cx", centerX)
-            .attr("cy", centerY)
-            .attr("r", 4)
-            .attr("fill", "white");
-    }
-
-    // Current track and its observations
-    let selectedTrack = null;
-    let frames = [];
-    let currentIndex = 0;
-
-    // Update chart
-    function render() {
-        if (!frames.length) {
-            info.text("No observations available.");
-            drawMovement({
-                angle: 0,
-                displacement: 0
-            });
-            return;
-        }
-
-        const d = frames[currentIndex];
-
-        // Update cell information
-        info.html(`
-            <table>
-                <tr>
-                    <td style="text-align: center;"colspan=2>
-                        <b>Information</b>
-                    </td>
-                </tr>
-
-                <tr>
-                    <td>
-                        Frame:
-                    </td>
-
-                    <td>
-                        ${d.frame_t} → ${d.frame_t_plus_1}
-                    </td>
-                </tr>
-
-                <tr>
-                    <td>
-                        Direction:
-                    </td>
-
-                    <td>
-                        ${d.direction}
-                    </td>
-                </tr>
-
-                <tr>
-                    <td>
-                        Angle:
-                    </td>
-
-                    <td>
-                        ${d.angle.toFixed(2)}°
-                    </td>
-                </tr>
-
-                <tr>
-                    <td>
-                        Distance:
-                    </td>
-
-                    <td>
-                        ${d.displacement.toFixed(2)}
-                    </td>
-                </tr>
-
-                <tr>
-                    <td>
-                        Cell ID:
-                    </td>
-
-                    <td>
-                        ${d.cell_id}
-                    </td>
-                </tr>
-            </table>
-        `);
-
-        // console.log(${d.angle.tofixed(2)});
-
-        // Update slider
-        slider.property("value", currentIndex);
-
-        // Update playback button
-        playButton.property("disabled", frames.length <= 1);
-
-        // Draw selected movement
-        drawMovement(d);
-    }
-
-    function updateFrames() {
-        stopPlayback();
-
-        frames = data
-            .filter(d => d.track_id === selectedTrack && Number.isFinite(d.displacement))
-            .sort((a, b) => a.frame_t - b.frame_t);
-
-        currentIndex = 0;
-
-        // Calculate maximum displacement for selected track
-        const maxDisplacement = d3.max(frames, d => d.displacement) || 1;
-
-        // Update radial scale
-        scale.domain([0, maxDisplacement]);
-
-        // Update distance rings
-        updateRings();
-
-        slider
-            .attr("max", frames.length - 1)
-            .property("value", currentIndex)
-            .property("disabled", frames.length <= 1);
-
-        render();
-    }
-
-    // Playback state
-    let playbackTimer = null;
-    const frameDelay = 150; // milliseconds between frames
-
-    // Stop playback
-    function stopPlayback() {
-        clearInterval(playbackTimer);
-        playbackTimer = null;
-        playButton.text("Play");
-    }
-
-    // Play button
-    const playButton = controls.append("button")
-        .text("Play")
-        .on("click", () => {
-            if (!frames.length || frames.length <= 1) return;
-
-            if (playbackTimer) {
-                stopPlayback();
-                return;
-            }
-
-            if (currentIndex >= frames.length - 1) {
-                currentIndex = 0;
-                render();
-            }
-
-            playButton.text("Pause");
-
-            playbackTimer = setInterval(() => {
-                currentIndex++;
-
-                render();
-
-                if (currentIndex >= frames.length - 1) {
-                    stopPlayback();
-                }
-            }, frameDelay);
-        });
-
-    // Frame slider
-    const slider = controls.append("input")
-        .attr("type", "range")
-        .attr("min", 0)
-        .attr("style", "margin: 0 12px; vertical-align: middle;")
-        .on("input", function() {
-            stopPlayback();
-            currentIndex = +this.value;
-            render();
-        });
-
-    // Frame information
-    const info = controls.append("div")
-        .style("margin", "12px 0");
-
-    return {
-        update(trackId) {
-            selectedTrack = trackId;
-            updateFrames();
-        }
-    };
-}
-
-/// Draw vislizations ///
-d3.csv("ReleventDatasets/GT_FLD_102.csv", d => ({
-    frame_t: +d.frame_t,
-    frame_t_plus_1: +d.frame_t_plus_1,
-    cell_id: +d.cell_id,
-    track_id: +d.track_id,
-    target_spot_id: +d.target_spot_id,
-    // An empty cell must become NaN (not 0) so it can be filtered out.
-    displacement: d.DISPLACEMENT === "" ? NaN : +d.DISPLACEMENT,
-    angle: +d.ANGLE_DEG,
-    direction: d.DIRECTION_NAME,
-    lifecycle: d.cell_lifecycle,
-    is_division: d.IS_DIVISION === "True"
-})).then(data => {
-    // Only offer tracks that have at least one usable displacement value.
-    const trackIds = [...new Set(
-        data.filter(d => Number.isFinite(d.displacement)).map(d => d.track_id)
-    )].sort(d3.ascending);
-
-    if (trackIds.length === 0) {
-        console.error("No valid tracks found.");
-        return;
-    }
-
-    // The one shared dropdown
-    const dropdown = d3.select("#track-select");
-
-    dropdown.selectAll("option")
-        .data(trackIds)
-        .join("option")
-        .attr("value", d => d)
-        .text(d => d);
-
-    // Both charts are built once; each returns an update(trackId) function.
-    const boxPlot = createBoxPlot(data);
-    const directionChart = createDirectionChart(data);
-
-    function selectTrack(trackId) {
-        boxPlot.update(trackId);
-        directionChart.update(trackId);
-    }
-
-    dropdown.on("change", function () {
-        selectTrack(+this.value);
-    });
-
-    dropdown.property("value", trackIds[0]);
-    selectTrack(trackIds[0]);
+// Cell track explorer + box plot + polar direction chart, all from one CSV.
+// One track select (#track-select) and one play button (#play) drive everything.
+// Pick "None" in the select to see every track at full opacity with both side charts empty.
+// Note: loading by path needs the page served over http (`python3 -m http.server`).
+
+// If this page lives one folder above the data, use "ReleventDatasets/GT_FLD_102.csv"
+
+const DATA_FILE = "ReleventDatasets/GT_FLD_102.csv";
+
+// ---- Settings ----
+const TRAIL_LEN = 3;              // previous frames kept in each trail
+const MAX_JUMP = 200;             // steps longer than this (data units) restart a trail
+const FRAME_MS = 100;             // milliseconds each frame is shown during playback
+const DIM_UNSELECTED = true;      // fade every other track while one is selected
+const FG = "var(--fg, white)";    // theme colors for the box plot and polar chart
+const BG = "var(--bg, black)";
+const STEP = "#ffb000";           // color of the "current step" marker on the box plot
+
+// An empty CSV cell must become NaN (not 0) so it can be filtered out.
+const num = v => (v === "" || v == null) ? NaN : +v;
+
+const parseRow = d => ({
+  frame: +d.frame_t,
+  frameNext: num(d.frame_t_plus_1),
+  cellId: +d.cell_id,
+  track: +d.track_id,
+  x: +d.position_x_t,
+  y: +d.position_y_t,
+  displacement: num(d.DISPLACEMENT),
 });
+
+const frameBisect = d3.bisector(d => d.frame); // tracks are sorted by frame
+
+// Keep only the points after the most recent big jump
+function lastSegment(pts) {
+  let start = 0;
+  for (let i = 1; i < pts.length; i++) {
+    if (Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y) > MAX_JUMP) start = i;
+  }
+  return pts.slice(start);
+}
+
+const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
+  "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+
+// deg: 0 = east, counter-clockwise (the way the polar chart draws it)
+function compassName(deg) {
+  const heading = (((90 - deg) % 360) + 360) % 360; // clockwise from north
+  return COMPASS[Math.round(heading / 22.5) % 16];
+}
+
+const infoTable = rows =>
+  `<table><tr><td colspan="2" style="text-align: center;"><b>Information</b></td></tr>` +
+  rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("") +
+  `</table>`;
+
+// The move that brought the cell to frame f (frame f-1 -> f): the newest segment of its trail.
+// The polar chart draws it and the box plot marks its distance, so both read the same object.
+// status: "ok" (has a move), "none" (cell is here but no recorded move into this frame),
+//         "absent" (track doesn't exist at frame f)
+function stepInto(track, f) {
+  const pts = track.pts;
+  const i = frameBisect.left(pts, f);
+  const cur = pts[i] && pts[i].frame === f ? pts[i] : null;
+  if (!cur) return { status: "absent" };
+  const prev = pts[i - 1];
+  if (!prev || prev.frameNext !== f) return { status: "none" };
+
+  // Direction comes from the same x/y the map plots; the map's y points down, so flip dy.
+  const dx = cur.x - prev.x, dy = cur.y - prev.y;
+  return {
+    status: "ok",
+    from: prev.frame,
+    cellId: cur.cellId,
+    moved: dx !== 0 || dy !== 0,
+    angle: Math.atan2(-dy, dx) * 180 / Math.PI,   // 0° = east, counter-clockwise
+    distance: Number.isFinite(prev.displacement) ? prev.displacement : Math.hypot(dx, dy),
+  };
+}
+
+/// Box plot (stats over the whole life of the selected track) ///
+function createBoxPlot(tracks) {
+  const statsById = new Map();
+  tracks.forEach(t => {
+    const values = t.pts.map(d => d.displacement).filter(Number.isFinite).sort(d3.ascending);
+    if (!values.length) return; // no usable data for this track
+
+    const q1 = d3.quantileSorted(values, 0.25);
+    const median = d3.quantileSorted(values, 0.50);
+    const q3 = d3.quantileSorted(values, 0.75);
+    const iqr = q3 - q1;
+    const lowerBound = q1 - 1.5 * iqr;
+    const upperBound = q3 + 1.5 * iqr;
+
+    statsById.set(t.id, {
+      q1, median, q3,
+      mean: d3.mean(values),
+      max: d3.max(values),
+      lowerWhisker: d3.min(values.filter(v => v >= lowerBound)),
+      upperWhisker: d3.max(values.filter(v => v <= upperBound)),
+      outliers: values.filter(v => v < lowerBound || v > upperBound),
+    });
+  });
+
+  const container = d3.select("#box-chart").html("");
+  const rect = container.node().getBoundingClientRect();
+  const width = rect.width || 480, height = rect.height || 320;
+  const margin = { top: 30, right: 30, bottom: 60, left: 80 };
+
+  const svg = container.append("svg").attr("width", width).attr("height", height);
+  const xAxisG = svg.append("g").attr("transform", `translate(0,${height - margin.bottom})`);
+  const yAxisG = svg.append("g").attr("transform", `translate(${margin.left},0)`);
+  const boxG = svg.append("g");
+  const stepG = svg.append("g");   // dashed line for the step the polar chart is showing
+  const info = d3.select(container.node().parentNode)
+    .insert("div", "#box-chart")
+    .style("margin", "12px 0");
+
+  let track = null;      // selected track (null = none)
+  let stat = null;       // its stats (null = none selected or no usable data)
+  let yScale = null;
+  let distance = NaN;    // distance of the step currently shown in the polar chart (NaN = none)
+
+  // Where the current step falls among all of this track's steps
+  function where(v, s) {
+    if (v > s.upperWhisker) return "outlier, above upper whisker";
+    if (v < s.lowerWhisker) return "outlier, below lower whisker";
+    if (v > s.q3) return "above the box";
+    if (v < s.q1) return "below the box";
+    return "inside the box";
+  }
+
+  function renderInfo() {
+    if (!track) { info.text("No track selected."); return; }
+    if (!stat) { info.text("No displacement data for this track."); return; }
+    info.html(infoTable([
+      ["Upper whisker", stat.upperWhisker.toFixed(2)],
+      ["3rd quartile", stat.q3.toFixed(2)],
+      ["Median", stat.median.toFixed(2)],
+      ["Mean", stat.mean.toFixed(2)],
+      ["1st quartile", stat.q1.toFixed(2)],
+      ["Lower whisker", stat.lowerWhisker.toFixed(2)],
+      ["Outliers", stat.outliers.length ? stat.outliers.map(v => v.toFixed(2)).join(", ") : "None"],
+      ["Current step", Number.isFinite(distance) ? `${distance.toFixed(2)} (${where(distance, stat)})` : "–"],
+    ]));
+  }
+
+  function drawStep() {
+    stepG.selectAll("*").remove();
+    if (!stat || !Number.isFinite(distance)) return;
+    const yy = yScale(distance);
+    stepG.append("line")
+      .attr("x1", margin.left).attr("x2", width - margin.right)
+      .attr("y1", yy).attr("y2", yy)
+      .attr("stroke", STEP).attr("stroke-width", 2).attr("stroke-dasharray", "6 4");
+    stepG.append("text")
+      .attr("x", width - margin.right).attr("y", yy - 6)
+      .attr("text-anchor", "end").attr("font-size", "14px").attr("fill", STEP)
+      .text(`this step: ${distance.toFixed(2)}`);
+  }
+
+  function clear() {
+    boxG.selectAll("*").remove();
+    xAxisG.selectAll("*").remove();
+    yAxisG.selectAll("*").remove();
+    yScale = null;
+  }
+
+  function drawBox() {
+    const label = "";
+
+    // y scale fits the selected track's largest value
+    const y = yScale = d3.scaleLinear()
+      .domain([0, (stat.max || 1) * 1.1])
+      .range([height - margin.bottom, margin.top])
+      .nice();
+    yAxisG.call(d3.axisLeft(y));
+
+    const x = d3.scaleBand()
+      .domain([label])
+      .range([margin.left, width - margin.right])
+      .padding(0.4);
+    xAxisG.call(d3.axisBottom(x).tickSize(0).tickPadding(10));
+
+    const boxWidth = Math.min(x.bandwidth(), 120);
+    boxG.selectAll("*").remove();
+    const g = boxG.append("g").attr("transform", `translate(${x(label) + x.bandwidth() / 2},0)`);
+
+    // Whisker line
+    g.append("line")
+      .attr("y1", y(stat.lowerWhisker)).attr("y2", y(stat.upperWhisker))
+      .attr("stroke", FG).attr("stroke-width", 2);
+
+    // Whisker caps
+    [stat.lowerWhisker, stat.upperWhisker].forEach(v => {
+      g.append("line")
+        .attr("x1", -boxWidth / 8).attr("x2", boxWidth / 8)
+        .attr("y1", y(v)).attr("y2", y(v))
+        .attr("stroke", FG).attr("stroke-width", 2);
+    });
+
+    // Box
+    g.append("rect")
+      .attr("x", -boxWidth / 2).attr("width", boxWidth)
+      .attr("y", y(stat.q3)).attr("height", y(stat.q1) - y(stat.q3))
+      .attr("fill", FG).attr("stroke", FG);
+
+    // Median
+    g.append("line")
+      .attr("x1", -boxWidth / 2).attr("x2", boxWidth / 2)
+      .attr("y1", y(stat.median)).attr("y2", y(stat.median))
+      .attr("stroke", BG).attr("stroke-width", 2);
+
+    // Mean
+    g.append("circle").attr("cy", y(stat.mean)).attr("r", 5).attr("fill", BG);
+
+    // Outliers
+    g.selectAll(".outlier").data(stat.outliers).join("circle")
+      .attr("class", "outlier")
+      .attr("cy", v => y(v)).attr("r", 3)
+      .attr("fill", "none").attr("stroke", FG).attr("stroke-width", 2);
+
+    svg.selectAll(".tick text").style("font-size", "18px");
+  }
+
+  return {
+    // Selected track changed (t = null clears the chart)
+    update(t) {
+      track = t;
+      stat = t ? statsById.get(t.id) || null : null;
+      distance = NaN;
+      if (stat) drawBox(); else clear();
+      renderInfo();
+      drawStep();
+    },
+
+    // Every render: mark the step the polar chart is showing (step = null removes the marker)
+    mark(step) {
+      distance = step && step.status === "ok" ? step.distance : NaN;
+      renderInfo();
+      drawStep();
+    },
+  };
+}
+
+/// Polar direction chart (follows the map's frame; no controls of its own) ///
+function createDirectionChart() {
+  const width = 500, height = 500;
+  const centerX = width / 2, centerY = height / 2;
+  const maxRadius = 150;
+
+  const container = d3.select("#direction-chart").html("")
+    .style("display", "flex")
+    .style("flex-direction", "column")
+    .style("align-items", "center")
+    .style("gap", "10px");
+
+  const info = container.append("div").style("margin", "12px 0");
+  const svg = container.append("svg")
+    .attr("viewBox", `0 0 ${width} ${height}`)
+    .attr("width", "100%");
+
+  // Compass labels (N at the top, like the map)
+  COMPASS.forEach((direction, i) => {
+    const angle = i * Math.PI / 8;
+    svg.append("text")
+      .attr("x", centerX + (maxRadius + 25) * Math.sin(angle))
+      .attr("y", centerY - (maxRadius + 25) * Math.cos(angle))
+      .attr("text-anchor", "middle")
+      .attr("dominant-baseline", "middle")
+      .attr("fill", FG)
+      .text(direction);
+  });
+
+  // Arrow marker (refX = 10 puts the arrow tip exactly at the end of the line, i.e. on the data value)
+  svg.append("defs").append("marker")
+    .attr("id", "arrow")
+    .attr("viewBox", "0 0 10 10")
+    .attr("refX", 10).attr("refY", 5)
+    .attr("markerWidth", 6).attr("markerHeight", 6)
+    .attr("orient", "auto")
+    .append("path").attr("d", "M 0 2 L 10 5 L 0 8 z").attr("fill", FG);
+
+  // Center point
+  svg.append("circle").attr("cx", centerX).attr("cy", centerY).attr("r", 4).attr("fill", FG);
+
+  // Radius = distance moved. The rings are labelled in the same units, and 100% = this track's largest step.
+  const scale = d3.scaleLinear().domain([0, 1]).range([0, maxRadius]);
+  let track = null;
+
+  function updateRings() {
+    svg.selectAll(".distance-ring, .distance-label").remove();
+    [0.2, 0.4, 0.6, 0.8, 1].forEach(p => {
+      const radius = maxRadius * p;
+      svg.append("circle").attr("class", "distance-ring")
+        .attr("cx", centerX).attr("cy", centerY).attr("r", radius)
+        .attr("fill", "none").attr("stroke", "currentColor").attr("stroke-opacity", 0.25);
+      svg.append("text").attr("class", "distance-label")
+        .attr("x", centerX + 5).attr("y", centerY - radius).attr("dy", "-3px")
+        .attr("fill", FG).attr("font-size", "11px").attr("text-anchor", "start")
+        .text(scale.invert(radius).toFixed(2));
+    });
+  }
+
+  function drawMovement(angleDeg, distance) {
+    const a = angleDeg * Math.PI / 180;
+    const r = scale(distance);
+    svg.append("line").attr("class", "movement")
+      .attr("x1", centerX).attr("y1", centerY)
+      .attr("x2", centerX + r * Math.cos(a)).attr("y2", centerY - r * Math.sin(a))
+      .attr("stroke", FG).attr("stroke-width", 3)
+      .attr("marker-end", "url(#arrow)");
+  }
+
+  return {
+    // Selected track changed (t = null clears the chart)
+    update(t) {
+    track = t;
+    svg.selectAll(".movement").remove();
+
+    // A selected track gets its own displacement scale; None gets 0–1.
+    const maxDisplacement = t
+        ? (d3.max(t.pts, d => d.displacement) || 1)
+        : 1;
+
+    scale.domain([0, maxDisplacement]);
+    updateRings();
+    },
+
+    // Every render: show the step into the current frame (from stepInto)
+    show(step) {
+      svg.selectAll(".movement").remove();
+      if (!track) { info.text("No track selected."); return; }
+
+      const pts = track.pts;
+      if (!step || step.status === "absent") {
+        info.text(`Track ${track.id} is not present at this frame (it spans frames ${pts[0].frame}–${pts[pts.length - 1].frame}).`);
+      } else if (step.status === "none") {
+        info.text(`Track ${track.id} has no recorded move into this frame.`);
+      } else {
+        info.html(infoTable([
+          ["Frame:", `${step.from} → ${step.from + 1 === step.from ? "" : ""}${frameLabelTo(step)}`],
+          ["Direction:", step.moved ? compassName(step.angle) : "none"],
+          ["Angle:", step.moved ? `${step.angle.toFixed(2)}°` : "–"],
+          ["Distance:", step.distance.toFixed(2)],
+          ["Cell ID:", step.cellId],
+        ]));
+        if (step.moved) drawMovement(step.angle, step.distance);
+      }
+    },
+  };
+}
+
+function frameLabelTo(step) { return step.to; }
+
+// Show a message on the page (creating #error if the HTML doesn't have one) and in the console.
+function showError(msg) {
+  console.error(msg);
+  let box = d3.select("#error");
+  if (box.empty()) box = d3.select("body").insert("div", ":first-child").attr("id", "error");
+  box.text(msg);
+}
+
+d3.csv(DATA_FILE, parseRow).then(
+  rows => {
+    try { init(rows); }
+    catch (err) { showError(`Error while drawing: ${err.message} (see the browser console)`); throw err; }
+  },
+  err => showError(`Could not load ${DATA_FILE} (${err.message}). ` +
+    `Serve this folder over http (python3 -m http.server); opening the .html file directly won't work.`)
+);
+
+function init(rows) {
+  if (!rows.length) return showError(`${DATA_FILE} loaded but has no rows.`);
+  if (d3.select("#field").empty()) showError('The page has no <svg id="field"></svg>, so the map can\'t be drawn.');
+
+  // ---- Model: one entry per track, points sorted by frame ----
+  const byTrack = d3.group(rows, d => d.track);
+  const ids = Array.from(byTrack.keys()).sort((a, b) => a - b);
+  const n = ids.length;
+  const used = new Set();
+  const idx = d3.range(n).map(i => { let k = (i * 7) % n; while (used.has(k)) k = (k + 1) % n; used.add(k); return k; });
+  const tracks = ids.map((id, i) => ({
+    id,
+    pts: byTrack.get(id).sort((a, b) => a.frame - b.frame),
+    color: d3.interpolateBlues(0.4 + 0.55 * (n > 1 ? idx[i] / (n - 1) : 1)),
+  }));
+  const trackById = new Map(tracks.map(t => [t.id, t]));
+  const [fMin, fMax] = d3.extent(rows, d => d.frame);
+
+  const state = {
+    frame: fMin,
+    enabled: new Set(ids),
+    trails: d3.select("#trailToggle").empty() || d3.select("#trailToggle").property("checked"),
+    hover: null,
+    selected: null,   // track id, or null = None
+  };
+  let timer = null;
+
+  // ---- Scales / SVG ----
+  const W = 1000, pad = { l: 46, r: 16, t: 14, b: 34 };
+  const xExt = d3.extent(rows, d => d.x), yExt = d3.extent(rows, d => d.y);
+  const m = 30;
+  const xDom = [Math.floor(xExt[0] - m), Math.ceil(xExt[1] + m)];
+  const yDom = [Math.floor(yExt[0] - m), Math.ceil(yExt[1] + m)];
+  const innerW = W - pad.l - pad.r;
+  const innerH = innerW * (yDom[1] - yDom[0]) / (xDom[1] - xDom[0]);
+  const H = innerH + pad.t + pad.b;
+  const x = d3.scaleLinear(xDom, [0, innerW]);
+  const y = d3.scaleLinear(yDom, [0, innerH]);   // y grows downward, like image coordinates
+
+  const svg = d3.select("#field").attr("viewBox", `0 0 ${W} ${H}`);
+  const g = svg.append("g").attr("transform", `translate(${pad.l},${pad.t})`);
+  const grid = g.append("g").attr("class", "grid");
+  grid.selectAll("line.v").data(x.ticks(10)).join("line")
+    .attr("x1", d => x(d)).attr("x2", d => x(d)).attr("y1", 0).attr("y2", innerH);
+  grid.selectAll("line.h").data(y.ticks(6)).join("line")
+    .attr("y1", d => y(d)).attr("y2", d => y(d)).attr("x1", 0).attr("x2", innerW);
+  g.append("g").attr("class", "axis").attr("transform", `translate(0,${innerH})`).call(d3.axisBottom(x).ticks(10));
+  g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(6));
+  const trailLayer = g.append("g");
+  const cellLayer = g.append("g");
+  const tip = d3.select("#tip");
+  const line = d3.line().x(d => x(d.x)).y(d => y(d.y));
+
+  // ---- Side charts (skipped if their containers aren't in the page) ----
+  const boxPlot = d3.select("#box-chart").empty() ? null : createBoxPlot(tracks);
+  const polar = d3.select("#direction-chart").empty() ? null : createDirectionChart();
+
+  // ---- Track select: "None" first, then every track ----
+  const select = d3.select("#track-select");
+  select.selectAll("option").data(tracks).join("option")
+    .attr("value", d => d.id)
+    .text(d => `${d.id}  (frames ${d.pts[0].frame}–${d.pts[d.pts.length - 1].frame})`);
+  select.insert("option", ":first-child").attr("value", "").text("None (show all tracks)");
+  select.on("change", e => selectTrack(e.target.value === "" ? null : +e.target.value, true));
+
+  // id = null means None. fromMenu: jump to the track's first frame.
+  // Clicking a cell on the map only changes the selection.
+  function selectTrack(id, fromMenu) {
+    const t = id === null ? null : trackById.get(id);
+    if (id !== null && !t) return;
+    state.selected = id;
+    select.property("value", id === null ? "" : id);
+    if (boxPlot) boxPlot.update(t);
+    if (polar) polar.update(t);
+    if (t && fromMenu) setFrame(t.pts[0].frame); else render();
+  }
+
+  // ---- Toggle list ----
+  const items = d3.select("#trackList").append("div").attr("class", "tracks")
+    .selectAll("div.track").data(tracks).join("div").attr("class", "track")
+    .on("mouseenter", (e, d) => setHover(d.id))
+    .on("mouseleave", () => setHover(null))
+    .on("click", (e, d) => {
+      state.enabled.has(d.id) ? state.enabled.delete(d.id) : state.enabled.add(d.id);
+      render();
+    });
+  items.append("input").attr("type", "checkbox").attr("class", "trackCb")
+    .on("click", e => e.stopPropagation())
+    .on("change", (e, d) => { e.target.checked ? state.enabled.add(d.id) : state.enabled.delete(d.id); render(); });
+  items.append("span").attr("class", "sw").style("background", d => d.color);
+  items.append("span").attr("class", "name").text(d => "Track " + d.id);
+  items.append("span").attr("class", "meta").text(d => `f${d.pts[0].frame}–${d.pts[d.pts.length - 1].frame}`);
+
+  d3.select("#allOn").on("click", () => { ids.forEach(id => state.enabled.add(id)); render(); });
+  d3.select("#allOff").on("click", () => { state.enabled.clear(); render(); });
+  d3.select("#trailToggle").on("change", e => { state.trails = e.target.checked; render(); });
+
+  // ---- Slider / play ----
+  const slider = d3.select("#slider").attr("min", fMin).attr("max", fMax).property("value", fMin)
+    .on("input", e => { state.frame = +e.target.value; render(); });
+  const playBtn = d3.select("#play").text("▶ Play").on("click", () => {
+    if (timer) return stop();
+    if (state.frame >= fMax) setFrame(fMin);
+    playBtn.text("⏸ Pause");
+    timer = d3.interval(() => state.frame >= fMax ? stop() : setFrame(state.frame + 1), FRAME_MS);
+  });
+  function stop() { if (timer) timer.stop(); timer = null; playBtn.text("▶ Play"); }
+  function setFrame(f) { state.frame = f; slider.property("value", f); render(); }
+  function setHover(id) { state.hover = id; render(); }
+
+  // ---- Render ----
+  function render() {
+    const f = state.frame;
+    d3.select("#frameLabel").text(`Frame ${f} / ${fMax}`);
+
+    // Trail = last TRAIL_LEN frames, cut at big jumps; tracks with no cell at this frame are skipped
+    const visible = tracks.filter(t => state.enabled.has(t.id)).map(t => {
+      const lo = frameBisect.left(t.pts, f - TRAIL_LEN);
+      const hi = frameBisect.right(t.pts, f);
+      const pts = lastSegment(t.pts.slice(lo, hi));
+      const last = pts[pts.length - 1];
+      return { t, pts, current: last && last.frame === f ? last : null };
+    }).filter(v => v.current);
+
+    // Hover wins; otherwise fade everything except the selected track (nothing fades when None is selected)
+    const focus = state.hover ?? (DIM_UNSELECTED ? state.selected : null);
+    const dim = id => focus !== null && focus !== id;
+
+    trailLayer.selectAll("g.trail").data(state.trails ? visible : [], v => v.t.id).join(
+      enter => {
+        const s = enter.append("g").attr("class", "trail");
+        s.append("path").attr("fill", "none").attr("stroke-width", 2).attr("stroke-linejoin", "round");
+        return s;
+      }
+    ).each(function (v) {
+      const gt = d3.select(this);
+      gt.select("path").attr("d", line(v.pts))
+        .attr("stroke", v.t.color).attr("stroke-opacity", dim(v.t.id) ? 0.12 : 0.75);
+      gt.selectAll("circle").data(v.pts.filter(p => p.frame < f), p => p.frame).join("circle")
+        .attr("cx", p => x(p.x)).attr("cy", p => y(p.y)).attr("r", 2.5)
+        .attr("fill", v.t.color).attr("fill-opacity", dim(v.t.id) ? 0.12 : 0.85);
+    });
+
+    cellLayer.selectAll("g.cell").data(visible, v => v.t.id).join(
+      enter => {
+        const s = enter.append("g").attr("class", "cell");
+        s.append("path").attr("class", "mark").attr("stroke-width", 1.5);
+        s.append("text").attr("class", "cell-label").attr("dy", -14).attr("text-anchor", "middle");
+        return s;
+      }
+    ).attr("transform", v => `translate(${x(v.current.x)},${y(v.current.y)})`)
+      .attr("opacity", v => dim(v.t.id) ? 0.25 : 1)
+      // click a cell to select its track; click the selected one again to go back to None
+      .on("click", (e, v) => selectTrack(state.selected === v.t.id ? null : v.t.id, false))
+      .on("mouseenter", (e, v) => {
+        setHover(v.t.id);
+        tip.style("opacity", 1).html(`track ${v.t.id} · cell ${v.current.cellId}<br>(${v.current.x.toFixed(1)}, ${v.current.y.toFixed(1)})`);
+      })
+      .on("mousemove", e => tip.style("left", e.clientX + 12 + "px").style("top", e.clientY + 12 + "px"))
+      .on("mouseleave", () => { tip.style("opacity", 0); setHover(null); })
+      .each(function (v) {
+        const s = d3.select(this);
+        s.select(".mark").attr("d", d3.symbol(d3.symbolCircle, 150)())
+          .attr("fill", v.t.color).attr("stroke", "var(--fg)");
+        s.select(".cell-label").attr("fill", v.t.color).text(v.t.id);
+      });
+
+    // List state
+    const present = new Set(visible.map(v => v.t.id));
+    items.classed("hl", d => d.id === state.hover)
+      .classed("sel", d => d.id === state.selected)
+      .classed("absent", d => !present.has(d.id))
+      .style("opacity", d => state.enabled.has(d.id) ? 1 : 0.5);
+    items.select(".trackCb").property("checked", d => state.enabled.has(d.id));
+
+    // Side charts: the polar chart draws the step into this frame, the box plot marks its distance
+    const sel = state.selected === null ? null : trackById.get(state.selected);
+    const step = sel ? stepInto(sel, f) : null;
+    if (polar) polar.show(step);
+    if (boxPlot) boxPlot.mark(step);
+  }
+
+  selectTrack(null, true);   // start on None; pick a track from the menu or click a cell
+}

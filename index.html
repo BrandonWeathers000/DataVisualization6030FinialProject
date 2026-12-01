@@ -9,28 +9,63 @@
         background-color: #1A1A1A;
       }
 
-      table, th, td {
-        padding: 10px;
-        border: 1px solid white;
-        border-collapse: collapse;
-      }
+      body { margin: 0; padding: 0 12px 24px; }
 
-      li::marker {
-        color: white;
-      }
+      #error { color: #ff8a8a; padding: 8px 12px; }
+      #error:empty { display: none; }
 
-      #track-bar {
+      #controlBar {
         position: sticky;
         top: 0;
-        z-index: 1;
-        padding: 8px 0;
-        border: 5px outset white;
+        z-index: 10;
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        padding: 8px 12px;
+        background: var(--bg, #111);
+      }
+      #controlBar * { background: transparent; }
+      #slider { flex: 1; }
+      #frameLabel { min-width: 110px; }
+
+      /* map on the left, charts on the right */
+      #layout {
+        display: grid;
+        grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr);
+        gap: 16px;
+        margin-top: 12px;
       }
 
-      #direction-chart {
-        height: 1000px;
-        width: 1100px;
+      /* map */
+      #field { width: 100%; height: auto; display: block; }
+      .grid line { stroke: #444; stroke-opacity: 0.5; }
+      .cell-label { font-size: 11px; }
+      .cell { cursor: pointer; }
+
+      /* track toggles */
+      #mapTools { display: flex; gap: 12px; align-items: center; margin: 8px 0; }
+      #trackList { max-height: 220px; overflow-y: auto; border: 1px solid #333; }
+      .track { display: flex; align-items: center; gap: 6px; padding: 2px 6px; font-size: 13px; cursor: pointer; }
+      .track .sw { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
+      .track .meta { margin-left: auto; opacity: 0.6; }
+      .track.hl { background: #2e2e2e; }
+      .track.sel { outline: 1px solid #6aa9ff; }
+      .track.absent * { color: #888; }
+
+      /* tooltip */
+      #tip {
+        position: fixed;
+        pointer-events: none;
+        opacity: 0;
+        padding: 4px 8px;
+        border: 1px solid #666;
+        border-radius: 4px;
+        font-size: 12px;
+        z-index: 20;
       }
+
+      /* side charts */
+      #box-chart { height: 340px; }
     </style>
 
     <script src="https://d3js.org/d3.v7.min.js"></script>
@@ -38,26 +73,34 @@
   </head>
 
   <body>
-    <div id="track-bar">
-      <label for="track-select">Select Track:</label>
+
+    <h1>Cell Track Visualizations</h1>
+    <div id="error"></div>
+
+    <div id="controlBar">
       <select id="track-select"></select>
+      <button id="play"></button>
+      <input id="slider" type="range">
+      <span id="frameLabel"></span>
     </div>
 
-    <h1>Cell Track Displacement</h1>
+    <div id="layout">
+      <div id="left">
+        <svg id="field"></svg>
+        <div id="mapTools">
+          <label><input type="checkbox" id="trailToggle" checked> Trails</label>
+          <button id="allOn">All on</button>
+          <button id="allOff">All off</button>
+        </div>
+        <div id="trackList"></div>
+      </div>
 
-    <!-- <ul> -->
-    <!--   <li>The upper cap is the highest value within 1.5 × IQR of the 3rd quartile.</li> -->
-    <!--   <li>The top of the box is the 3rd quartile.</li> -->
-    <!--   <li>The center line is the median.</li> -->
-    <!--   <li>The dot is the mean.</li> -->
-    <!--   <li>The bottom of the box is the 1st quartile.</li> -->
-    <!--   <li>The lower cap is the lowest value within 1.5 × IQR of the 1st quartile.</li> -->
-    <!--   <li>Hollow circles are outliers beyond the caps.</li> -->
-    <!-- </ul> -->
+      <div id="right">
+        <div id="direction-chart"></div>
+        <div id="box-chart"></div>
+      </div>
+    </div>
 
-    <div id="box-chart" style="width: 400px; height: 400px;"></div>
-
-    <h1>Polar Direction and Magnitude Tracker</h1>
-    <div id="direction-chart"></div>
+    <div id="tip"></div>
   </body>
 </html>
