@@ -14,7 +14,7 @@ const FRAME_MS = 100;             // milliseconds each frame is shown during pla
 const DIM_UNSELECTED = true;      // fade every other track while one is selected
 const FG = "var(--fg, white)";    // theme colors for the box plot and polar chart
 const BG = "var(--bg, black)";
-const STEP = "#ffb000";           // color of the "current step" marker on the box plot
+const STEP = "#FFB000";           // color of the "current step" marker on the box plot
 
 // An empty CSV cell must become NaN (not 0) so it can be filtered out.
 const num = v => (v === "" || v == null) ? NaN : +v;
@@ -71,6 +71,7 @@ function stepInto(track, f) {
   return {
     status: "ok",
     from: prev.frame,
+    to: cur.frame,
     cellId: cur.cellId,
     moved: dx !== 0 || dy !== 0,
     angle: Math.atan2(-dy, dx) * 180 / Math.PI,   // 0° = east, counter-clockwise
@@ -130,19 +131,20 @@ function createBoxPlot(tracks) {
     return "inside the box";
   }
 
-  function renderInfo() {
-    if (!track) { info.text("No track selected."); return; }
-    if (!stat) { info.text("No displacement data for this track."); return; }
-    info.html(infoTable([
-      ["Upper whisker", stat.upperWhisker.toFixed(2)],
-      ["3rd quartile", stat.q3.toFixed(2)],
-      ["Median", stat.median.toFixed(2)],
-      ["Mean", stat.mean.toFixed(2)],
-      ["1st quartile", stat.q1.toFixed(2)],
-      ["Lower whisker", stat.lowerWhisker.toFixed(2)],
-      ["Outliers", stat.outliers.length ? stat.outliers.map(v => v.toFixed(2)).join(", ") : "None"],
-      ["Current step", Number.isFinite(distance) ? `${distance.toFixed(2)} (${where(distance, stat)})` : "–"],
-    ]));
+    function renderInfo() {
+    // info.html(infoTable([
+    //     ["Upper whisker", stat ? stat.upperWhisker.toFixed(2) : "NA"],
+    //     ["3rd quartile", stat ? stat.q3.toFixed(2) : "NA"],
+    //     ["Median", stat ? stat.median.toFixed(2) : "NA"],
+    //     ["Mean", stat ? stat.mean.toFixed(2) : "NA"],
+    //     ["1st quartile", stat ? stat.q1.toFixed(2) : "NA"],
+    //     ["Lower whisker", stat ? stat.lowerWhisker.toFixed(2) : "NA"],
+    //     ["Current step",
+    //     stat && Number.isFinite(distance)
+    //         ? `${distance.toFixed(2)} (${where(distance, stat)})`
+    //         : "NA"
+    //     ],
+    // ]));
   }
 
   function drawStep() {
@@ -156,7 +158,7 @@ function createBoxPlot(tracks) {
     stepG.append("text")
       .attr("x", width - margin.right).attr("y", yy - 6)
       .attr("text-anchor", "end").attr("font-size", "14px").attr("fill", STEP)
-      .text(`this step: ${distance.toFixed(2)}`);
+      .text(`${distance.toFixed(2)}`);
   }
 
   function clear() {
@@ -245,7 +247,7 @@ function createBoxPlot(tracks) {
 
 /// Polar direction chart (follows the map's frame; no controls of its own) ///
 function createDirectionChart() {
-  const width = 500, height = 500;
+  const width = 600, height = 600;
   const centerX = width / 2, centerY = height / 2;
   const maxRadius = 150;
 
@@ -255,10 +257,11 @@ function createDirectionChart() {
     .style("align-items", "center")
     .style("gap", "10px");
 
-  const info = container.append("div").style("margin", "12px 0");
-  const svg = container.append("svg")
+    const svg = container.append("svg")
     .attr("viewBox", `0 0 ${width} ${height}`)
     .attr("width", "100%");
+    const info = container.append("div")
+    .style("margin", "12px 0");
 
   // Compass labels (N at the top, like the map)
   COMPASS.forEach((direction, i) => {
@@ -329,25 +332,37 @@ function createDirectionChart() {
 
     // Every render: show the step into the current frame (from stepInto)
     show(step) {
-      svg.selectAll(".movement").remove();
-      if (!track) { info.text("No track selected."); return; }
+        svg.selectAll(".movement").remove();
+        // Default values when no usable cell data exists
+        let frame = "NA";
+        let direction = "NA";
+        let angle = "NA";
+        let distance = "NA";
+        let cellId = "NA";
 
-      const pts = track.pts;
-      if (!step || step.status === "absent") {
-        info.text(`Track ${track.id} is not present at this frame (it spans frames ${pts[0].frame}–${pts[pts.length - 1].frame}).`);
-      } else if (step.status === "none") {
-        info.text(`Track ${track.id} has no recorded move into this frame.`);
-      } else {
+        // Only populate values when a valid movement exists
+        if (track && step && step.status === "ok") {
+            frame = `${step.from} → ${step.to}`;
+            direction = step.moved ? compassName(step.angle) : "none";
+            angle = step.moved ? `${step.angle.toFixed(2)}°` : "NA";
+            distance = step.distance.toFixed(2);
+            cellId = step.cellId;
+
+            if (step.moved) {
+            drawMovement(step.angle, step.distance);
+            }
+        }
+
+        // Always render the information table
         info.html(infoTable([
-          ["Frame:", `${step.from} → ${step.from + 1 === step.from ? "" : ""}${frameLabelTo(step)}`],
-          ["Direction:", step.moved ? compassName(step.angle) : "none"],
-          ["Angle:", step.moved ? `${step.angle.toFixed(2)}°` : "–"],
-          ["Distance:", step.distance.toFixed(2)],
-          ["Cell ID:", step.cellId],
+            ["Frame:", frame],
+            ["Direction:", direction],
+            ["Angle:", angle],
+            ["Distance:", distance],
+            ["Cell ID:", cellId],
         ]));
-        if (step.moved) drawMovement(step.angle, step.distance);
-      }
     },
+
   };
 }
 
