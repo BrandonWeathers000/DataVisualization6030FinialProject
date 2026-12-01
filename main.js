@@ -145,7 +145,7 @@ function createBoxPlot(tracks) {
     //         : "NA"
     //     ],
     // ]));
-  }
+    }
 
   function drawStep() {
     stepG.selectAll("*").remove();
@@ -247,7 +247,7 @@ function createBoxPlot(tracks) {
 
 /// Polar direction chart (follows the map's frame; no controls of its own) ///
 function createDirectionChart() {
-  const width = 600, height = 600;
+  const width = 500, height = 500;
   const centerX = width / 2, centerY = height / 2;
   const maxRadius = 150;
 
@@ -354,13 +354,13 @@ function createDirectionChart() {
         }
 
         // Always render the information table
-        info.html(infoTable([
-            ["Frame:", frame],
-            ["Direction:", direction],
-            ["Angle:", angle],
-            ["Distance:", distance],
-            ["Cell ID:", cellId],
-        ]));
+        // info.html(infoTable([
+        //     ["Frame:", frame],
+        //     ["Direction:", direction],
+        //     ["Angle:", angle],
+        //     ["Distance:", distance],
+        //     ["Cell ID:", cellId],
+        // ]));
     },
 
   };
