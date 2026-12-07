@@ -8,17 +8,24 @@
         color: white;
         background-color: #1A1A1A;
       }
-
-      body { margin: 0; padding: 0 12px 24px; }
-
+ 
+      /* Margins */
+      :root {
+        --page-margin: 6vw;    /* empty space on the left and right of the page */
+        --map-width: 900px;    /* maximum width of the map + splits chart */
+        --side-width: 500px;   /* maximum width of the right-hand charts */
+      }
+ 
+      body { margin: 0; padding: 0 var(--page-margin) 24px; }
+ 
       #error { color: #ff8a8a; padding: 8px 12px; }
       #error:empty { display: none; }
-
+ 
       #track-select option, #track-select optgroup {
         background: var(--bg, black);
         color: var(--fg, white);
       }
-
+ 
       #controlBar {
         padding: 10px;
         position: sticky;
@@ -33,21 +40,29 @@
       #controlBar * { background: transparent; }
       #slider { flex: 1; }
       #frameLabel { min-width: 110px; }
-
-      /* map on the left, charts on the right */
+ 
+      /* Nothing selected: one full-width column (map + splits chart).
+         Track selected: main.js adds .has-selection to #layout, which brings back the right column
+         (displacement box plot + polar chart) and shrinks the map to make room. */
       #layout {
         display: grid;
-        grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr);
+        grid-template-columns: minmax(0, var(--map-width));
+        justify-content: center;
         gap: 16px;
         margin-top: 12px;
       }
-
+      #layout.has-selection { grid-template-columns: minmax(0, var(--map-width)) minmax(300px, var(--side-width)); }
+      #layout:not(.has-selection) #right { display: none; }
+ 
       /* map */
       #field { width: 100%; height: auto; display: block; }
       .grid line { stroke: #444; stroke-opacity: 0.5; }
       .cell-label { font-size: 11px; }
       .cell { cursor: pointer; }
-
+ 
+      /* splits chart (drawn by main.js, wide, under the map) */
+      #splits-chart { margin-top: 12px; }
+ 
       /* track toggles */
       #mapTools { display: flex; gap: 12px; align-items: center; margin: 8px 0; }
       #trackList { max-height: 220px; overflow-y: auto; border: 1px solid #333; }
@@ -57,7 +72,7 @@
       .track.hl { background: #2e2e2e; }
       .track.sel { outline: 1px solid #6aa9ff; }
       .track.absent * { color: #888; }
-
+ 
       /* tooltip */
       #tip {
         position: fixed;
@@ -69,8 +84,8 @@
         font-size: 12px;
         z-index: 20;
       }
-
-      <!-- /* side charts */ -->
+ 
+      /* side charts */
       #box-chart { height: 340px; }
     </style>
 
@@ -80,7 +95,10 @@
 
   <body>
 
-    <h1>Cell Track Visualizations</h1>
+    <h1>Cell Track Visualization</h1>
+    <h4>By: Brandon Weathers & Mia Yancy</h4>
+    <h4>Professor: Federico Iuricich</h4>
+
     <div id="error"></div>
 
     <div id="controlBar">
@@ -93,6 +111,7 @@
     <div id="layout">
       <div id="left">
         <svg id="field"></svg>
+        <div id="splits-chart"></div>
         <div id="mapTools">
           <label><input type="checkbox" id="trailToggle" checked> Trails</label>
           <button id="allOn">All on</button>

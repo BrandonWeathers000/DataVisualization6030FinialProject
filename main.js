@@ -18,9 +18,13 @@ const FG = "var(--fg, white)";    // theme colors for the box plot and polar cha
 const BG = "var(--bg, black)";
 const STEP = "#FFB000";           // color of the "current step" marker on the box plot
 const ALIGN_START_FRAMES = false; // true = shift each CSV so its own first frame becomes frame 0 (see console table / group headers)
+const SHOW_SPLIT_DOTS = true;     // splits chart: true = also draw a colored dot for every track outside the box (click one to select that track)
 
 // An empty CSV cell must become NaN (not 0) so it can be filtered out.
 const num = v => (v === "" || v == null) ? NaN : +v;
+
+// IS_DIVISION is written as True/False in the CSVs
+const isTrue = v => String(v).trim().toLowerCase() === "true";
 
 const parseRow = d => ({
   frame: +d.frame_t,
@@ -30,6 +34,7 @@ const parseRow = d => ({
   x: +d.position_x_t,
   y: +d.position_y_t,
   displacement: num(d.DISPLACEMENT),
+  isDivision: isTrue(d.IS_DIVISION),
 });
 
 const frameBisect = d3.bisector(d => d.frame); // tracks are sorted by frame
@@ -241,6 +246,12 @@ function createBoxPlot(tracks) {
       drawStep();
     },
 
+    // Show or hide the chart together with its info line
+    setVisible(on) {
+      container.style("display", on ? null : "none");
+      info.style("display", on ? null : "none");
+    },
+
     // Every render: mark the step the polar chart is showing (step = null removes the marker)
     mark(step) {
       distance = step && step.status === "ok" ? step.distance : NaN;
@@ -335,6 +346,11 @@ function createDirectionChart() {
       updateRings();
     },
 
+    // Show or hide the chart together with its info line
+    setVisible(on) {
+      container.style("display", on ? "flex" : "none");
+    },
+
     // Every render: show the step into the current frame (from stepInto)
     show(step) {
       svg.selectAll(".movement").remove();
@@ -366,6 +382,169 @@ function createDirectionChart() {
       //     ["Distance:", distance],
       //     ["Cell ID:", cellId],
       // ]));
+    },
+  };
+}
+
+/// Splits chart: box plot of every track's cumulative split count up to the current frame ///
+// Ported from visualization.js / data.js. A "split" is a CSV row whose IS_DIVISION is true.
+// It is drawn wide, directly under the map (see the splits chart host in init()).
+const SPLIT_CHART = {
+  width: 1000, height: 190,                      // same viewBox width as the map, so it scales with it
+  margin: { top: 30, right: 16, bottom: 58, left: 46 },   // same side margins as the map; bottom leaves room for the axis and the numbers row
+  boxHeight: 40,
+  dotRadius: 5,
+};
+
+// Quartiles for the box, with whiskers that run all the way to the smallest and largest value.
+// Split counts are mostly 0 with a few higher tracks, so q1 and q3 often collapse onto 0 and the usual
+// 1.5 × IQR fences would turn every track that has split into an "outlier" outside the plot.
+// Here those tracks are part of the plot instead: the whisker reaches them and each one is a dot on it.
+// records: [{ key, id, type, color, value }, ...]
+function splitBoxStats(records) {
+  const sorted = records.map(r => r.value).sort(d3.ascending);
+  if (!sorted.length) return null;
+
+  const q1 = d3.quantileSorted(sorted, 0.25);
+  const median = d3.quantileSorted(sorted, 0.50);
+  const q3 = d3.quantileSorted(sorted, 0.75);
+
+  return {
+    q1, median, q3,
+    mean: d3.mean(sorted),
+    whiskerMin: sorted[0],
+    whiskerMax: sorted[sorted.length - 1],
+    beyond: records.filter(r => r.value < q1 || r.value > q3),   // tracks outside the box
+  };
+}
+
+// onSelect(key) is called with a track key when one of its dots is clicked.
+function createSplitsChart(container, onSelect) {
+  const { width, height, margin, boxHeight, dotRadius } = SPLIT_CHART;
+  const innerW = width - margin.left - margin.right;
+  const innerH = height - margin.top - margin.bottom;
+  const centerY = margin.top + innerH / 2;
+  const axisY = margin.top + innerH;
+  const tip = d3.select("#tip");
+  let tipOpen = false;   // true while one of this chart's dots is showing the tooltip
+
+  container.html("");
+  const svg = container.append("svg")
+    .attr("viewBox", `0 0 ${width} ${height}`)
+    .attr("width", "100%")
+    .style("display", "block");
+
+  return {
+    // Every render: records = [{ key, id, type, color, value }], one per track = splits so far.
+    // selectedKey = the selected track's key (or null); its dot is drawn larger with a heavier outline.
+    show(records, selectedKey) {
+      svg.selectAll("*").remove();
+      // Redrawing replaces the dot under the mouse, so its mouseleave would never fire
+      if (tipOpen) { tip.style("opacity", 0); tipOpen = false; }
+
+      svg.append("text")
+        .attr("x", margin.left).attr("y", 16)
+        .attr("fill", FG).attr("font-size", 14)
+        .text("Splits per track (cumulative)");
+
+      const box = splitBoxStats(records);
+      if (!box) return;
+
+      const [minV, maxV] = d3.extent(records, r => r.value);
+      const span = maxV - minV;
+      const pad = span === 0 ? Math.max(1, Math.abs(maxV) * 0.08) : span * 0.12;
+      const x = d3.scaleLinear()
+        .domain([Math.max(0, minV - pad), maxV + pad])
+        .nice()
+        .range([0, innerW]);
+      const ticks = x.ticks(6).filter(Number.isInteger);   // split counts are whole numbers
+
+      const group = svg.append("g").attr("transform", `translate(${margin.left},0)`);
+
+      // Faint vertical grid, then the axis
+      group.append("g")
+        .attr("transform", `translate(0,${axisY})`)
+        .call(d3.axisBottom(x).tickValues(ticks).tickSize(-innerH).tickFormat(""))
+        .call(a => a.select(".domain").remove())
+        .call(a => a.selectAll("line").attr("stroke-opacity", 0.15));
+
+      group.append("g")
+        .attr("transform", `translate(0,${axisY})`)
+        .call(d3.axisBottom(x).tickValues(ticks).tickFormat(d3.format("d")))
+        .attr("font-size", 13);
+
+      // Whisker and caps
+      group.append("line")
+        .attr("x1", x(box.whiskerMin)).attr("x2", x(box.whiskerMax))
+        .attr("y1", centerY).attr("y2", centerY)
+        .attr("stroke", FG).attr("stroke-width", 2);
+
+      [box.whiskerMin, box.whiskerMax].forEach(v => {
+        group.append("line")
+          .attr("x1", x(v)).attr("x2", x(v))
+          .attr("y1", centerY - boxHeight * 0.35).attr("y2", centerY + boxHeight * 0.35)
+          .attr("stroke", FG).attr("stroke-width", 2);
+      });
+
+      // IQR box and median. When q1 = q3 (most tracks have 0 splits) the box would have no width,
+      // so it is drawn at least minBoxW wide, centered on its value.
+      const minBoxW = 8;
+      const boxW = Math.max(minBoxW, x(box.q3) - x(box.q1));
+      const boxX = (x(box.q1) + x(box.q3)) / 2 - boxW / 2;
+      group.append("rect")
+        .attr("x", boxX).attr("y", centerY - boxHeight / 2)
+        .attr("width", boxW).attr("height", boxHeight)
+        .attr("fill", FG).attr("stroke", FG);
+
+      group.append("line")
+        .attr("x1", x(box.median)).attr("x2", x(box.median))
+        .attr("y1", centerY - boxHeight / 2).attr("y2", centerY + boxHeight / 2)
+        .attr("stroke", BG).attr("stroke-width", 2);
+
+      // Mean: hollow circle, so it shows on the box and on the empty background
+      group.append("circle")
+        .attr("cx", x(box.mean)).attr("cy", centerY).attr("r", 5)
+        .attr("fill", BG).attr("stroke", FG).attr("stroke-width", 2);
+
+      // Optional (SHOW_SPLIT_DOTS): every track outside the box as a dot on the whisker, colored like the track
+      // on the map. Tracks with the same value are spread out (7 rows, then a few pixels sideways).
+      const seen = new Map();
+      const dots = !SHOW_SPLIT_DOTS ? [] : box.beyond.map(r => {
+        const n = seen.get(r.value) || 0;
+        seen.set(r.value, n + 1);
+        const col = Math.floor(n / 7);
+        const side = col === 0 ? 0 : (col % 2 ? 1 : -1) * Math.ceil(col / 2) * 6;
+        return { ...r, dx: side, dy: ((n % 7) - 3) * 10 };
+      });
+
+      group.selectAll("circle.split-dot").data(dots, d => d.key).join("circle")
+        .attr("class", "split-dot")
+        .attr("cx", d => x(d.value) + d.dx).attr("cy", d => centerY + d.dy)
+        .attr("r", d => d.key === selectedKey ? dotRadius + 2 : dotRadius)
+        .attr("fill", d => d.color).attr("stroke", FG)
+        .attr("stroke-width", d => d.key === selectedKey ? 3 : 1)
+        .style("cursor", "pointer")
+        .on("click", (e, d) => onSelect(d.key))
+        .on("mouseenter", (e, d) => {
+          tipOpen = true;
+          tip.style("opacity", 1).html(`${d.type} · track ${d.id}<br>Splits so far: ${d.value}`);
+        })
+        .on("mousemove", e => tip.style("left", e.clientX + 12 + "px").style("top", e.clientY + 12 + "px"))
+        .on("mouseleave", () => { tipOpen = false; tip.style("opacity", 0); });
+
+      svg.append("text")
+        .attr("x", width - margin.right).attr("y", 16)
+        .attr("text-anchor", "end")
+        .attr("fill", FG).attr("fill-opacity", 0.7).attr("font-size", 12)
+        .text(`${box.beyond.length} outside box · n=${records.length}`);
+
+      // The five-number summary and mean, so a collapsed box (e.g. Q1 = Q3 = 0) can be read off directly
+      const fmt = d3.format(".2~f");
+      svg.append("text")
+        .attr("x", width / 2).attr("y", height - 10)
+        .attr("text-anchor", "middle")
+        .attr("fill", FG).attr("fill-opacity", 0.8).attr("font-size", 12)
+        .text(`min ${fmt(box.whiskerMin)} · Q1 ${fmt(box.q1)} · median ${fmt(box.median)} · Q3 ${fmt(box.q3)} · max ${fmt(box.whiskerMax)} · mean ${fmt(box.mean)}`);
     },
   };
 }
@@ -438,6 +617,8 @@ function init(loaded) {
     type: t.name, tracks: t.tracks.length, firstFrame: t.frames[0], lastFrame: t.frames[1],
   })));
   const tracks = types.flatMap(t => t.tracks);
+  // Running split count for each point: cumSplits[i] = splits in pts[0..i] (used by the splits chart)
+  tracks.forEach(t => { let run = 0; t.cumSplits = t.pts.map(p => (run += p.isDivision ? 1 : 0)); });
   const trackByKey = new Map(tracks.map(t => [t.key, t]));
   const typeSymbol = new Map(types.map(t => [t.name, t.symbol]));
   const allRows = loaded.flatMap(t => t.rows);
@@ -479,8 +660,36 @@ function init(loaded) {
   const line = d3.line().x(d => x(d.x)).y(d => y(d.y));
 
   // ---- Side charts (skipped if their containers aren't in the page) ----
+  // Show the side column while the charts are created so the box plot can measure its real size.
+  // It is hidden again at the end of init (selectTrack(null) below).
+  d3.select("#layout").classed("has-selection", true);
   const boxPlot = d3.select("#box-chart").empty() ? null : createBoxPlot(tracks);
   const polar = d3.select("#direction-chart").empty() ? null : createDirectionChart();
+
+  // The displacement box plot and the polar chart only appear while a track is selected.
+  // This toggles the "has-selection" class on #layout; the page's CSS uses it to switch between one
+  // full-width column (nothing selected) and the map with the side charts on the right (track selected).
+  const layoutEl = d3.select("#layout");
+  function showSideCharts(on) {
+    layoutEl.classed("has-selection", on);
+    if (boxPlot) boxPlot.setVisible(on);
+    if (polar) polar.setVisible(on);
+  }
+
+  // Splits chart: wide, under the map. It goes in <div id="splits-chart"> if the page has one;
+  // otherwise a div is added right after the map (#field).
+  let splitsHost = d3.select("#splits-chart");
+  if (splitsHost.empty() && !d3.select("#field").empty()) {
+    const div = d3.create("div").attr("id", "splits-chart").style("margin-top", "12px").node();
+    d3.select("#field").node().after(div);
+    splitsHost = d3.select(div);
+  }
+  // Clicking a dot selects that track everywhere (like clicking its cell on the map); clicking the selected one again goes back to None.
+  // A track that was switched off in the toggle list is switched back on so it shows up on the map.
+  const splitsChart = splitsHost.empty() ? null : createSplitsChart(splitsHost, key => {
+    if (state.selected !== key) state.enabled.add(key);
+    selectTrack(state.selected === key ? null : key, false);
+  });
 
   // ---- Track select: "None" first, then every track grouped by cell type ----
   const select = d3.select("#track-select");
@@ -500,6 +709,7 @@ function init(loaded) {
     if (key !== null && !t) return;
     state.selected = key;
     select.property("value", key === null ? "" : key);
+    showSideCharts(t !== null);
     if (boxPlot) boxPlot.update(t);
     if (polar) polar.update(t);
     if (t && fromMenu) setFrame(t.pts[0].frame); else render();
@@ -629,6 +839,16 @@ function init(loaded) {
     const step = sel ? stepInto(sel, f) : null;
     if (polar) polar.show(step);
     if (boxPlot) boxPlot.mark(step);
+
+    // Splits chart: every track that has started by frame f, with its splits so far
+    if (splitsChart) {
+      const counts = [];
+      tracks.forEach(t => {
+        const n = frameBisect.right(t.pts, f);   // number of points at or before frame f
+        if (n > 0) counts.push({ key: t.key, id: t.id, type: t.type, color: t.color, value: t.cumSplits[n - 1] });
+      });
+      splitsChart.show(counts, state.selected);
+    }
   }
 
   selectTrack(null, true);   // start on None; pick a track from the menu or click a cell
